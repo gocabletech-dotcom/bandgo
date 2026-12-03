@@ -47,6 +47,36 @@ export async function rutasExtras(L) {
   const E = empresa.id;
   const no = (p) => (puede(p) ? null : err('Su rol no tiene permiso para esto', 403));
 
+  // ---------- quién puede ser booking o manager de un evento ----------
+  // personal de oficina, músicos con función de manager/booking (tengan o no usuario) y usuarios de la oficina
+  if (mod === 'responsables' && method === 'GET') {
+    if (!puede('eventos.crear') && !puede('eventos.editar') && !puede('eventos.ver')) return err('Su rol no tiene permiso para esto', 403);
+    const CARG = { manager: 'Manager', booking: 'Booking', administracion: 'Administración', contabilidad: 'Contabilidad', asistente: 'Asistente', produccion: 'Producción', prensa: 'Prensa y redes', otro: 'Oficina' };
+    const FUN = { manager: 'Manager', booking: 'Booking', administracion: 'Administración', direccion: 'Dirección musical', otra: 'Otra función' };
+    const ROL = { dueno: 'Artista / propietario', admin: 'Administrador', manager: 'Manager', booking: 'Booking' };
+    const personas = (await db.prepare(`SELECT m.id, m.nombre, m.tipo, m.cargo, m.instrumento, m.usuario_id, mi.rol AS rol,
+        (SELECT GROUP_CONCAT(DISTINCT f.funcion) FROM funciones_pago f WHERE f.activo = 1 AND f.empresa_id = m.empresa_id AND (f.musico_id = m.id OR (m.usuario_id IS NOT NULL AND f.usuario_id = m.usuario_id))) AS funciones
+      FROM musicos m LEFT JOIN miembros mi ON mi.usuario_id = m.usuario_id AND mi.empresa_id = m.empresa_id AND mi.activo = 1
+      WHERE m.empresa_id = ? AND m.activo = 1 ORDER BY m.nombre`).bind(E).all()).results;
+    const out = [], usados = new Set();
+    for (const m of personas) {
+      const fun = (m.funciones || '').split(',').filter(Boolean), rolOf = ['dueno', 'admin', 'manager', 'booking'].includes(m.rol) ? m.rol : null;
+      if (m.tipo !== 'oficina' && !fun.length && !rolOf) continue;
+      const sirve = new Set([...fun, m.cargo, rolOf].filter(Boolean));
+      if (rolOf === 'dueno' || rolOf === 'admin') { sirve.add('booking'); sirve.add('manager'); }
+      if (m.usuario_id) usados.add(m.usuario_id);
+      out.push({ valor: 'p' + m.id, nombre: m.nombre, booking: sirve.has('booking'), manager: sirve.has('manager'), con_acceso: !!rolOf,
+        detalle: [m.tipo === 'oficina' ? CARG[m.cargo] || 'Oficina' : 'Músico', ...fun.filter((x) => x !== m.cargo && ['manager', 'booking'].includes(x)).map((x) => FUN[x])].join(', ') + (rolOf ? '' : ' (sin usuario)') });
+    }
+    const us = (await db.prepare("SELECT u.id, u.nombre, mi.rol, (SELECT GROUP_CONCAT(DISTINCT f.funcion) FROM funciones_pago f WHERE f.activo = 1 AND f.empresa_id = mi.empresa_id AND f.usuario_id = u.id) AS funciones FROM miembros mi JOIN usuarios u ON u.id = mi.usuario_id WHERE mi.empresa_id = ? AND mi.activo = 1 AND mi.rol IN ('dueno','admin','manager','booking') ORDER BY u.nombre").bind(E).all()).results;
+    for (const u of us) {
+      if (usados.has(u.id)) continue;
+      const fun = (u.funciones || '').split(',').filter(Boolean), todo = ['dueno', 'admin'].includes(u.rol);
+      out.push({ valor: 'u' + u.id, nombre: u.nombre, booking: todo || u.rol === 'booking' || fun.includes('booking'), manager: todo || u.rol === 'manager' || fun.includes('manager'), con_acceso: true, detalle: ROL[u.rol] });
+    }
+    return json(out);
+  }
+
   // ---------- qué puede hacer cada rol (con los permisos de esta empresa) ----------
   if (mod === 'roles-info' && method === 'GET') {
     const out = {};

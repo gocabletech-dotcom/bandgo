@@ -22,6 +22,14 @@ async function archivoValido(db, empresaId, clave, tipo) {
   return a.clave;
 }
 const bandaPub = (b) => ({ ...b, logo_url: b.logo_r2 ? '/api/archivo/' + encodeURIComponent(b.logo_r2) : null });
+export const TIPOS_PERSONA = ['musico', 'sonidista', 'tecnico', 'oficina'];
+export const CARGOS = { manager: 'Manager', booking: 'Booking', administracion: 'Administración', contabilidad: 'Contabilidad', asistente: 'Asistente', produccion: 'Producción', prensa: 'Prensa y redes', otro: 'Otro' };
+const tipoP = (x) => (TIPOS_PERSONA.includes(x) ? x : 'musico');
+const cargoP = (tipo, x) => (tipo === 'oficina' ? (CARGOS[x] ? x : 'otro') : null);
+// cuando una persona del equipo recibe su usuario de oficina, los eventos donde es booking o manager pasan a ser «suyos»
+export const pasarEventosAlUsuario = (db, E, musicoId, uid) => [
+  db.prepare('UPDATE eventos SET booking_id = ? WHERE booking_persona_id = ? AND empresa_id = ? AND booking_id IS NULL').bind(uid, musicoId, E),
+  db.prepare('UPDATE eventos SET manager_id = ? WHERE manager_persona_id = ? AND empresa_id = ? AND manager_id IS NULL').bind(uid, musicoId, E)];
 const musicoPub = (m, ver) => ({ ...m, foto_url: m.foto_r2 ? '/api/archivo/' + encodeURIComponent(m.foto_r2) : null, tarifa: m.tarifa_c != null ? m.tarifa_c / 100 : null, ...(ver ? {} : { direccion: undefined, nacimiento: undefined, emergencia_nombre: undefined, emergencia_telefono: undefined }) });
 
 async function docsDe(db, empresaId, musicoId, completo) {
@@ -117,10 +125,10 @@ export async function rutasPersonal(L) {
       if (!txt(d.nombre)) return err('Escriba el nombre');
       if (d.email && !emailOk(d.email)) return err('Correo no válido');
       const foto = await archivoValido(db, E, d.foto, 'foto_musico');
-      const r = await db.prepare(`INSERT INTO musicos (empresa_id, nombre, instrumento, tipo, telefono, whatsapp, email, nacimiento, direccion, pais_residencia, emergencia_nombre, emergencia_telefono, foto_r2, tarifa_c, tarifa_moneda, notas)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id`).bind(E, txt(d.nombre, 80), txt(d.instrumento, 60), ['musico', 'sonidista', 'tecnico'].includes(d.tipo) ? d.tipo : 'musico', soloDigitos(d.telefono) || null, soloDigitos(d.whatsapp) || null,
-        d.email ? String(d.email).toLowerCase().trim() : null, fecha(d.nacimiento), txt(d.direccion, 200), txt(d.pais_residencia, 40), txt(d.emergencia_nombre, 80), soloDigitos(d.emergencia_telefono) || null, foto, aCentavos(d.tarifa), d.tarifa != null && d.tarifa !== '' ? moneda(d.tarifa_moneda, empresa.moneda_base) : null, txt(d.notas, 1000)).first();
-      if (Array.isArray(d.bandas)) { const vb = new Set((await db.prepare('SELECT id FROM bandas WHERE empresa_id = ?').bind(E).all()).results.map((b) => b.id));
+      const r = await db.prepare(`INSERT INTO musicos (empresa_id, nombre, instrumento, tipo, telefono, whatsapp, email, nacimiento, direccion, pais_residencia, emergencia_nombre, emergencia_telefono, foto_r2, tarifa_c, tarifa_moneda, notas, cargo)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id`).bind(E, txt(d.nombre, 80), txt(d.instrumento, 60), tipoP(d.tipo), soloDigitos(d.telefono) || null, soloDigitos(d.whatsapp) || null,
+        d.email ? String(d.email).toLowerCase().trim() : null, fecha(d.nacimiento), txt(d.direccion, 200), txt(d.pais_residencia, 40), txt(d.emergencia_nombre, 80), soloDigitos(d.emergencia_telefono) || null, foto, aCentavos(d.tarifa), d.tarifa != null && d.tarifa !== '' ? moneda(d.tarifa_moneda, empresa.moneda_base) : null, txt(d.notas, 1000), cargoP(tipoP(d.tipo), d.cargo)).first();
+      if (Array.isArray(d.bandas) && tipoP(d.tipo) !== 'oficina') { const vb = new Set((await db.prepare('SELECT id FROM bandas WHERE empresa_id = ?').bind(E).all()).results.map((b) => b.id));
         const stmts = d.bandas.map(Number).filter((b) => vb.has(b)).map((b) => db.prepare('INSERT OR IGNORE INTO banda_miembros (banda_id, musico_id) VALUES (?,?)').bind(b, r.id)); if (stmts.length) await db.batch(stmts); }
       await auditar(ctx, 'musico_creado', 'musico', r.id, d.nombre); return json({ ok: true, id: r.id }, 201); }
     if (method === 'PUT' && id && !accion) { const e = no('musicos.editar'); if (e) return e;
@@ -130,10 +138,11 @@ export async function rutasPersonal(L) {
       if (d.activo === false || d.activo === 0) { const e2 = no('musicos.eliminar'); if (e2) return e2; }
       const v = (k, f) => (d[k] !== undefined ? f(d[k]) : m[k]);
       const foto = d.foto === null ? null : d.foto ? await archivoValido(db, E, d.foto, 'foto_musico') : m.foto_r2;
-      await db.prepare(`UPDATE musicos SET nombre = ?, instrumento = ?, tipo = ?, telefono = ?, whatsapp = ?, email = ?, nacimiento = ?, direccion = ?, pais_residencia = ?, emergencia_nombre = ?, emergencia_telefono = ?, foto_r2 = ?, tarifa_c = ?, tarifa_moneda = ?, notas = ?, activo = ? WHERE id = ?`)
-        .bind(v('nombre', (x) => txt(x, 80)), v('instrumento', (x) => txt(x, 60)), v('tipo', (x) => (['musico', 'sonidista', 'tecnico'].includes(x) ? x : 'musico')), v('telefono', (x) => soloDigitos(x) || null), v('whatsapp', (x) => soloDigitos(x) || null), v('email', (x) => (x ? String(x).toLowerCase().trim() : null)),
+      await db.prepare(`UPDATE musicos SET nombre = ?, instrumento = ?, tipo = ?, telefono = ?, whatsapp = ?, email = ?, nacimiento = ?, direccion = ?, pais_residencia = ?, emergencia_nombre = ?, emergencia_telefono = ?, foto_r2 = ?, tarifa_c = ?, tarifa_moneda = ?, notas = ?, activo = ?, cargo = ? WHERE id = ?`)
+        .bind(v('nombre', (x) => txt(x, 80)), v('instrumento', (x) => txt(x, 60)), v('tipo', tipoP), v('telefono', (x) => soloDigitos(x) || null), v('whatsapp', (x) => soloDigitos(x) || null), v('email', (x) => (x ? String(x).toLowerCase().trim() : null)),
           v('nacimiento', fecha), v('direccion', (x) => txt(x, 200)), v('pais_residencia', (x) => txt(x, 40)), v('emergencia_nombre', (x) => txt(x, 80)), v('emergencia_telefono', (x) => soloDigitos(x) || null), foto,
-          d.tarifa !== undefined ? aCentavos(d.tarifa) : m.tarifa_c, d.tarifa_moneda !== undefined ? moneda(d.tarifa_moneda, empresa.moneda_base) : m.tarifa_moneda, v('notas', (x) => txt(x, 1000)), d.activo !== undefined ? (d.activo ? 1 : 0) : m.activo, id).run();
+          d.tarifa !== undefined ? aCentavos(d.tarifa) : m.tarifa_c, d.tarifa_moneda !== undefined ? moneda(d.tarifa_moneda, empresa.moneda_base) : m.tarifa_moneda, v('notas', (x) => txt(x, 1000)), d.activo !== undefined ? (d.activo ? 1 : 0) : m.activo, cargoP(v('tipo', tipoP), d.cargo !== undefined ? d.cargo : m.cargo), id).run();
+      if (v('tipo', tipoP) === 'oficina') { await db.prepare('DELETE FROM banda_miembros WHERE musico_id = ?').bind(id).run(); d.bandas = undefined; }
       if (Array.isArray(d.bandas)) { const vb = new Set((await db.prepare('SELECT id FROM bandas WHERE empresa_id = ?').bind(E).all()).results.map((b) => b.id)); const quiere = new Set(d.bandas.map(Number).filter((b) => vb.has(b)));
         const tiene = new Set((await db.prepare('SELECT banda_id FROM banda_miembros WHERE musico_id = ?').bind(id).all()).results.map((x) => x.banda_id));
         const st = [...[...tiene].filter((b) => !quiere.has(b)).map((b) => db.prepare('DELETE FROM banda_miembros WHERE banda_id = ? AND musico_id = ?').bind(b, id)), ...[...quiere].filter((b) => !tiene.has(b)).map((b) => db.prepare('INSERT INTO banda_miembros (banda_id, musico_id) VALUES (?,?)').bind(b, id))];
@@ -159,7 +168,7 @@ export async function rutasPersonal(L) {
       const uid = Number(d.usuario_id) || null;
       if (uid) { const ok = await db.prepare("SELECT 1 FROM miembros WHERE usuario_id = ? AND empresa_id = ? AND activo = 1 AND rol IN ('dueno','admin','manager','booking')").bind(uid, E).first(); if (!ok) return err('Escoja un usuario de la oficina');
         if (await db.prepare('SELECT 1 FROM musicos WHERE usuario_id = ? AND empresa_id = ? AND id != ?').bind(uid, E, id).first()) return err('Ese usuario ya está enlazado a otro integrante'); }
-      await db.prepare('UPDATE musicos SET usuario_id = ? WHERE id = ?').bind(uid, id).run();
+      await db.batch([db.prepare('UPDATE musicos SET usuario_id = ? WHERE id = ?').bind(uid, id), ...(uid ? pasarEventosAlUsuario(db, E, id, uid) : [])]);
       await auditar(ctx, uid ? 'musico_enlazado' : 'musico_desenlazado', 'musico', id, uid ? 'usuario ' + uid : '');
       return json({ ok: true }); }
     // dar acceso al portal: manda (o devuelve) un enlace de invitación de 7 días
@@ -170,8 +179,14 @@ export async function rutasPersonal(L) {
       // si ese correo ya es de alguien de la oficina (manager, admin…), se enlaza sin bajarle el acceso
       const of = await db.prepare("SELECT u.id, mi.rol FROM usuarios u JOIN miembros mi ON mi.usuario_id = u.id AND mi.empresa_id = ? AND mi.activo = 1 WHERE u.email = ? AND mi.rol IN ('dueno','admin','manager','booking')").bind(E, String(m.email).toLowerCase()).first();
       if (of) { if (await db.prepare('SELECT 1 FROM musicos WHERE usuario_id = ? AND empresa_id = ? AND id != ?').bind(of.id, E, id).first()) return err('Ese usuario ya está enlazado a otro integrante');
-        await db.prepare('UPDATE musicos SET usuario_id = ? WHERE id = ?').bind(of.id, id).run(); await auditar(ctx, 'musico_enlazado', 'musico', id, 'usuario ' + of.id);
+        await db.batch([db.prepare('UPDATE musicos SET usuario_id = ? WHERE id = ?').bind(of.id, id), ...pasarEventosAlUsuario(db, E, id, of.id)]); await auditar(ctx, 'musico_enlazado', 'musico', id, 'usuario ' + of.id);
         return json({ ok: true, enlazado: true, rol: of.rol }); }
+      if (m.tipo === 'oficina') {
+        // personal de oficina: entra con un rol de oficina (el dueño escoge; administrador solo lo puede dar el dueño)
+        const rolO = ['admin', 'manager', 'booking'].includes(d.rol) ? d.rol : m.cargo === 'booking' ? 'booking' : 'manager';
+        if (rolO === 'admin' && L.rol !== 'dueno') return err('Solo el dueño puede dar acceso de administrador', 403);
+        return invitar(L, { email: m.email, nombre: m.nombre, rol: rolO, musico_id: m.id });
+      }
       return invitar(L, { email: m.email, nombre: m.nombre, rol: m.tipo === 'sonidista' ? 'sonidista' : 'musico', musico_id: m.id });
     }
   }

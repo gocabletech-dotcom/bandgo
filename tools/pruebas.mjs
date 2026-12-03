@@ -490,6 +490,50 @@ async function main() {
   t((await CL('cliente/eventos/' + ev1)).s === 404 && (await CL('cliente/contratos/' + v2)).s === 404, 'no ve eventos ni contratos de otros clientes');
   t((await A(`clientes/${cMango}/quitar-acceso`, { method: 'POST' })).s === 200 && (await CL('me')).s === 401, 'la oficina le puede quitar el acceso');
 
+  titulo('Personal de oficina, booking y manager sin usuario, países');
+  // personal de oficina que no toca
+  r = await A('musicos', { method: 'POST', body: { nombre: 'Carla Booking', tipo: 'oficina', cargo: 'booking', email: 'carla@bandgo.local', bandas: [bandaId] } }); const pCarla = r.j.id;
+  t(r.s === 201, 'registra personal de oficina (booking) sin ser músico');
+  r = await A('musicos/' + pCarla); t(r.j.tipo === 'oficina' && r.j.cargo === 'booking' && !r.j.bandas.length, 'queda como oficina, con su cargo y fuera de las bandas', r.j);
+  r = await A('musicos', { method: 'POST', body: { nombre: 'Pedro Admin', tipo: 'oficina', cargo: 'xyz' } }); const pPedro = r.j.id;
+  t((await A('musicos/' + pPedro)).j.cargo === 'otro', 'un cargo desconocido queda como «Otro»');
+  t((await A('musicos', { method: 'POST', body: { nombre: 'Sin cargo', tipo: 'musico', cargo: 'booking' } })).s === 201 && sql("SELECT cargo FROM musicos WHERE nombre = 'Sin cargo'")[0].cargo === null, 'los músicos no llevan cargo de oficina');
+  // quién aparece para booking y manager del evento
+  r = await A('responsables'); const RS = r.j;
+  const rC = RS.find((x) => x.valor === 'p' + pCarla), rMg = RS.find((x) => x.valor === 'p' + mgMus);
+  t(r.s === 200 && rC && rC.booking && !rC.con_acceso, 'la booking de oficina aparece para booking aunque no tenga usuario', RS);
+  t(rMg && rMg.manager, 'el músico con función de manager aparece para manager', rMg);
+  t(!RS.some((x) => x.valor === 'u' + uMG), 'el usuario enlazado a su ficha no sale repetido');
+  t(RS.some((x) => x.valor.startsWith('u') && x.booking && x.manager), 'el dueño sale para booking y manager');
+  t((await P('responsables')).s === 403, 'un músico no ve la lista de responsables');
+  // evento con booking de oficina (sin usuario) y manager músico
+  r = await A('eventos', { method: 'POST', body: { nombre: 'Gala oficina', fecha: dia(90), pais: 'Europa', ciudad: 'Madrid', direccion: 'Calle Mayor 10', banda_id: bandaId, booking_id: 'p' + pCarla, manager_id: 'p' + mgMus, precio: '20000', moneda: 'EUR', excepcion: true } }); const evO = r.j.id;
+  t(r.s === 201, 'crea el evento con booking de oficina y manager músico', r.j);
+  r = await A('eventos/' + evO);
+  t(r.j.booking === 'Carla Booking' && r.j.booking_sel === 'p' + pCarla && r.j.booking_id === null, 'el booking sin usuario se ve por su nombre', r.j);
+  t(r.j.manager === 'Mario Manager' && r.j.manager_sel === 'p' + mgMus && r.j.manager_id === uMG, 'el manager músico queda también con su usuario de oficina', r.j);
+  t((await A('eventos', { method: 'POST', body: { nombre: 'Malo', fecha: dia(91), booking_id: 'p999999' } })).s === 400, 'no acepta un responsable de otra empresa o inexistente');
+  t((await A('eventos', { method: 'POST', body: { nombre: 'Malo', fecha: dia(91), manager_id: 'u' + (await P('me')).j.usuario.id } })).s === 400, 'un músico sin cargo de oficina no es responsable como usuario');
+  t((await A('eventos/' + evO, { method: 'PUT', body: { manager_id: '' } })).s === 200 && (await A('eventos/' + evO)).j.manager === null, 'se puede quitar el manager');
+  // funciones del personal de oficina: cobra como comisión en «sus» eventos
+  t((await A('funciones', { method: 'POST', body: { funcion: 'booking', musico_id: pCarla, modo: 'fijo', monto: '300', moneda: 'EUR', aplica: 'propios' } })).s === 201, 'la booking de oficina cobra 300 fijos en sus eventos');
+  r = await A(`eventos/${evO}/nomina/armar`, { method: 'POST' }); t(r.s === 200, 'arma la nómina', r.j);
+  t(sql(`SELECT COUNT(*) n FROM nomina WHERE evento_id = ${evO} AND musico_id = ${pCarla}`)[0].n === 0, 'la persona de oficina no entra a la nómina de músicos');
+  t(sql(`SELECT COUNT(*) n FROM comisiones WHERE evento_id = ${evO} AND musico_id = ${pCarla} AND monto_c = 30000`)[0].n === 1, 'su pago fijo queda como comisión del evento');
+  // reportes por booking incluyen al booking sin usuario
+  r = await A('reportes'); t(r.j.bookings.some((b) => b.id === 'p' + pCarla && b.nombre === 'Carla Booking'), 'el filtro de reportes incluye al booking sin usuario', r.j.bookings);
+  r = await A(`reportes/ventas?desde=${dia(0)}&hasta=${dia(400)}&booking=p${pCarla}&agrupar=booking`); t(r.s === 200 && JSON.stringify(r.j).includes('Carla Booking'), 'el reporte filtra y agrupa por ese booking', r.j);
+  // le dan acceso: entra como booking y el evento pasa a ser suyo
+  r = await A(`musicos/${pCarla}/invitar`, { method: 'POST', body: { rol: 'booking' } }); t(r.s === 200 && r.j.enlace, 'da acceso a la plataforma como booking', r.j);
+  const CB = cliente(); await CB('invitacion/' + r.j.enlace.split('/').pop(), { method: 'POST', body: { nombre: 'Carla Booking', password: CLAVE } });
+  r = await CB('me'); t(r.j.rol === 'booking', 'la booking de oficina entra con su rol', r.j); const uCarla = r.j.usuario.id;
+  t(sql(`SELECT booking_id FROM eventos WHERE id = ${evO}`)[0].booking_id === uCarla, 'el evento donde era booking ya es «suyo»');
+  r = await CB('eventos/' + evO); t(r.s === 200 && r.j.montos === true, 'y ve los montos de su evento', r.j);
+  // un manager no puede dar acceso de administrador
+  r = await MG(`musicos/${pPedro}/invitar`, { method: 'POST', body: { rol: 'admin' } }); t([400, 403].includes(r.s), 'solo el dueño da acceso de administrador', r.j);
+  // Europa usa el rider de Europa
+  t(sql(`SELECT pais FROM eventos WHERE id = ${evO}`)[0].pais === 'Europa', 'guarda «Europa» como país');
+
   titulo('Plataforma, suspensión y prueba vencida');
   t((await S('login', { method: 'POST', body: { email: 'plataforma@bandgo.local', password: CLAVE } })).s === 200, 'el superadministrador entra');
   r = await S('plataforma/empresas'); t(r.j.length === 2, 've las dos empresas', r.j); const listaInicial = r.j;

@@ -98,7 +98,7 @@ async function bloquear(desde, luego) {
   const md = modal('Bloquear fechas', `<p class="mut" style="margin:0">Un bloqueo de país no bloquea a las demás bandas en otros países. Se puede autorizar una excepción después.</p>
     <div class="fila"><label class="campo">Desde<input type="date" name="desde" value="${esc(desde)}"></label><label class="campo">Hasta<input type="date" name="hasta" value="${esc(desde)}"></label></div>
     <label class="campo">¿Qué se bloquea?<select name="alcance"><option value="global">Toda la empresa</option><option value="pais">Un país</option><option value="banda">Una banda</option><option value="musico">Un integrante</option></select></label>
-    <label class="campo" data-a="pais" hidden>País<input name="pais" placeholder="España"></label>
+    <label class="campo" data-a="pais" hidden>País<input name="pais" list="paises-bloq" placeholder="Estados Unidos, Europa, España…"><datalist id="paises-bloq"><option>República Dominicana</option><option>Estados Unidos</option><option>Europa</option></datalist></label>
     <label class="campo" data-a="banda" hidden>Banda<select name="banda_id">${B.filter((b) => b.activa).map((b) => `<option value="${b.id}">${esc(b.nombre)}</option>`).join('')}</select></label>
     <label class="campo" data-a="musico" hidden>Integrante<select name="musico_id">${M.filter((m) => m.activo).map((m) => `<option value="${m.id}">${esc(m.nombre)}</option>`).join('')}</select></label>
     <div class="fila"><label class="campo">Motivo<input name="motivo" placeholder="Exclusividad, vacaciones…"></label><label class="campo">Se cae solo el (opcional)<input type="date" name="vence"></label></div>`, { pie: '<button class="btn" data-cerrar>Cancelar</button><button class="btn prim" id="gb">Bloquear</button>' });
@@ -123,8 +123,10 @@ async function vEventos(c, a, b) {
 }
 async function formEvento(c, e, fechaIni) {
   if (!puede(e ? 'eventos.editar' : 'eventos.crear') || (e && !e.puede_editar)) { c.innerHTML = '<div class="aviso mal">No puede editar este evento.</div>'; return; }
-  const [B, CL, U] = await Promise.all([api('bandas'), puede('clientes.ver') ? api('clientes') : [], puede('usuarios.ver') ? api('usuarios') : { usuarios: [] }]);
-  const resp = U.usuarios.filter((u) => u.activo && ['dueno', 'admin', 'manager', 'booking'].includes(u.rol));
+  const [B, CL, RS] = await Promise.all([api('bandas'), puede('clientes.ver') ? api('clientes') : [], api('responsables').catch(() => [])]);
+  // booking y manager: primero los que tienen esa función o cargo; después el resto del personal
+  const selResp = (n, tipo, v) => { const prim = RS.filter((r) => r[tipo]), otros = RS.filter((r) => !r[tipo]); const op = (r) => `<option value="${r.valor}"${String(v || '') === r.valor ? ' selected' : ''}>${esc(r.nombre)} — ${esc(r.detalle)}</option>`;
+    return `<select name="${n}"><option value="">—</option>${prim.length ? `<optgroup label="${tipo === 'booking' ? 'Booking' : 'Manager'}">${prim.map(op).join('')}</optgroup>` : ''}${otros.length ? `<optgroup label="Otro personal">${otros.map(op).join('')}</optgroup>` : ''}</select>`; };
   const sel = (n, ops, v) => `<select name="${n}"><option value="">—</option>${ops.map(([k, t]) => `<option value="${k}"${String(v ?? '') === String(k) ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
   const cu = e?.cubre || {};
   c.innerHTML = `<div class="cab"><div><div class="mut peq"><a href="#/eventos">Eventos</a> /</div><h1>${e ? 'Editar ' + esc(e.codigo) : 'Nueva contratación'}</h1></div></div>
@@ -135,8 +137,8 @@ async function formEvento(c, e, fechaIni) {
         <label class="campo">Estado<select name="estado">${ESTADOS_MAN.map((k) => `<option value="${k}"${(e?.estado || 'cotizacion') === k ? ' selected' : ''}>${ESTADOS[k]}</option>`).join('')}</select></label>
         <label class="campo">Banda${sel('banda_id', B.filter((b) => b.activa).map((b) => [b.id, b.nombre]), e?.banda_id)}<small>${e ? 'El equipo se cambia en la pestaña Equipo.' : 'Se asignan sus integrantes.'}</small></label></div>
       <div class="fila3"><label class="campo">Cliente${sel('cliente_id', CL.filter((x) => x.activo).map((x) => [x.id, x.nombre]), e?.cliente_id)}${puede('clientes.editar') ? '<small><a href="#" id="nc">+ Cliente nuevo</a></small>' : ''}</label>
-        <label class="campo">Booking${ME.rol === 'booking' ? `<input disabled value="${esc(e?.booking || ME.usuario.nombre)}">` : sel('booking_id', resp.map((u) => [u.id, u.nombre]), e?.booking_id)}</label>
-        <label class="campo">Manager${sel('manager_id', resp.filter((u) => u.rol !== 'booking').map((u) => [u.id, u.nombre]), e?.manager_id)}</label></div>
+        <label class="campo">Booking${ME.rol === 'booking' ? `<input disabled value="${esc(e?.booking || ME.usuario.nombre)}">` : selResp('booking_id', 'booking', e?.booking_sel)}</label>
+        <label class="campo">Manager${selResp('manager_id', 'manager', e?.manager_sel)}${puede('musicos.crear') ? '<small>¿No aparece? Agréguelo en <a href="#/integrantes/nuevo-oficina">Integrantes y oficina → + Personal de oficina</a>, o póngale la función de manager/booking en su ficha.</small>' : ''}</label></div>
       <div class="card" style="background:var(--fondo);display:flex;flex-direction:column;gap:12px;box-shadow:none"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><b>¿Dónde se toca?</b><a href="#" id="dircli" class="peq" hidden>Usar la dirección del cliente</a></div>
         <label class="campo">Local (discoteca, salón, hotel…)<input name="lugar" value="${esc(e?.lugar || '')}"></label>${camposDireccion(e || {})}</div>
       <div class="grid4" style="grid-template-columns:repeat(5,minmax(0,1fr))">${[['hora_llegada', 'Llegada'], ['hora_montaje', 'Montaje'], ['hora_soundcheck', 'Sound check'], ['hora_show', 'Presentación'], ['hora_fin', 'Final']].map(([k, t]) => `<label class="campo">${t}<input type="time" name="${k}" value="${esc(e?.[k] || '')}"></label>`).join('')}</div>
@@ -146,10 +148,12 @@ async function formEvento(c, e, fechaIni) {
       <div style="display:flex;gap:10px;justify-content:flex-end"><button type="button" class="btn" id="rev">Revisar disponibilidad</button><a class="btn" href="#/eventos${e ? '/' + e.id : ''}">Cancelar</a><button class="btn prim">Guardar</button></div></form>`;
   const datos = () => { const d = val($('#f')); d.cubre = Object.fromEntries(CUBRE.map(([k]) => [k, { quien: $(`[data-cq=${k}]`).value, forma: $(`[data-cf=${k}]`).value }]).filter(([, v]) => v.quien)); if (ME.rol === 'booking') delete d.booking_id; return d; };
   enlazarDireccion($('#f'));
+  // evento nuevo: la moneda sigue al país (RD → DOP, EE. UU. → USD, Europa → EUR)
+  if (!e) $('#f .pais-sel').addEventListener('change', (ev) => { const m = { 'República Dominicana': 'DOP', 'Estados Unidos': 'USD', Europa: 'EUR' }[ev.target.value]; const mo = $('[name=moneda]', $('#f')); if (m && mo) mo.value = m; });
   const usarCliente = (forzar) => { const cl = CL.find((x) => x.id === Number($('[name=cliente_id]').value)); $('#dircli').hidden = !cl || !(cl.direccion || cl.lugar); if (!cl) return;
     const campos = { lugar: cl.lugar, pais: cl.pais, ciudad: cl.ciudad, direccion: cl.direccion, estado_us: cl.estado_us, codigo_postal: cl.codigo_postal };
     const vacio = !$('[name=lugar]').value && !$('[name=direccion]').value;
-    if (forzar || vacio) { for (const [k, v] of Object.entries(campos)) if (v) { const i = $(`[name=${k}]`, $('#f')); if (i) i.value = v; } $('[name=pais]').dispatchEvent(new Event('input')); if (!forzar && (cl.direccion || cl.lugar)) toast('Se puso la dirección del cliente'); } };
+    if (forzar || vacio) { if (cl.pais) ponerPais($('#f'), cl.pais); for (const [k, v] of Object.entries(campos)) if (v && k !== 'pais') { const i = $(`[name=${k}]`, $('#f')); if (i) i.value = v; } if (!forzar && (cl.direccion || cl.lugar)) toast('Se puso la dirección del cliente'); } };
   $('[name=cliente_id]').addEventListener('change', () => usarCliente(false)); usarCliente(false);
   $('#dircli').onclick = (ev) => { ev.preventDefault(); usarCliente(true); };
   if ($('#nc')) $('#nc').onclick = (ev) => { ev.preventDefault(); formCliente(null, (id, nombre) => { const s = $('[name=cliente_id]'); s.insertAdjacentHTML('beforeend', `<option value="${id}" selected>${esc(nombre)}</option>`); }); };
@@ -191,7 +195,7 @@ async function fichaEvento(c, id, pest) {
     pc.innerHTML = `<div class="card sin"><div class="card-h"><h2>Integrantes asignados</h2>${e.puede_editar ? '<button class="btn prim chico" id="ceq">Cambiar equipo</button>' : ''}</div>
       ${e.equipo.length ? `<div class="desliza"><table class="tabla"><tbody>${e.equipo.map((m) => `<tr><td><a href="#/integrantes/${m.id}" style="display:flex;gap:10px;align-items:center;color:var(--tinta);text-decoration:none">${fotoAv(m.foto_url, m.nombre)}<span><b>${esc(m.nombre)}</b><br><span class="mut peq">${esc(m.instrumento || m.tipo)}</span></span></a></td><td>${esc(m.funcion || '')}</td></tr>`).join('')}</tbody></table></div>` : '<div class="vacio">Nadie asignado todavía.</div>'}</div>`;
     if ($('#ceq')) $('#ceq').onclick = async () => {
-      const M = (await api('musicos')).filter((m) => m.activo), en = new Map(e.equipo.map((m) => [m.id, m]));
+      const M = (await api('musicos')).filter((m) => m.activo && m.tipo !== 'oficina'), en = new Map(e.equipo.map((m) => [m.id, m]));
       const md = modal('Equipo del evento', `<div style="display:flex;flex-direction:column;gap:8px;max-height:56vh;overflow:auto">${M.map((m) => `<label style="display:grid;grid-template-columns:auto auto 1fr 150px;gap:10px;align-items:center;padding:8px;border:1px solid var(--borde);border-radius:10px"><input type="checkbox" data-id="${m.id}" ${en.has(m.id) ? 'checked' : ''}>${fotoAv(m.foto_url, m.nombre)}<span><b>${esc(m.nombre)}</b><br><span class="mut peq">${esc(m.instrumento || '')} ${m.bandas.map((b) => '· ' + b.nombre).join(' ')}</span></span><input data-f="${m.id}" placeholder="Función / sustituto" value="${esc(en.get(m.id)?.funcion || '')}" style="height:36px;border:1px solid var(--borde2);border-radius:8px;padding:0 8px"></label>`).join('')}</div>`, { pie: '<button class="btn" data-cerrar>Cancelar</button><button class="btn prim" id="geq">Guardar</button>', ancho: 720 });
       $('#geq', md.el).onclick = (ev) => trabajando(ev.target, () => guardarConConflictos(async (excepcion) => { await api(`eventos/${id}/equipo`, { method: 'PUT', body: { excepcion, musicos: $$('input[data-id]:checked', md.el).map((i) => ({ id: Number(i.dataset.id), funcion: $(`[data-f="${i.dataset.id}"]`, md.el).value })) } }); md.cerrar(); toast('Equipo guardado'); fichaEvento(c, id, 'equipo'); return true; }));
     };
@@ -233,7 +237,7 @@ function htmlContrato(k) {
         <div style="display:flex;gap:12px;align-items:center">${D.empresa.logo_url ? `<img src="${esc(D.empresa.logo_url)}" alt="" style="height:56px;max-width:140px;object-fit:contain">` : ''}<div><b style="font-size:18px">${esc(D.empresa.nombre)}</b><div style="color:#64748B;font-size:12px">${esc([D.empresa.telefono, D.empresa.email].filter(Boolean).join(' · '))}</div></div></div>
         <div style="text-align:right">${D.banda?.logo_url ? `<img src="${esc(D.banda.logo_url)}" alt="" style="height:44px;max-width:120px;object-fit:contain"><br>` : ''}<span style="font-family:var(--f-mono);font-size:12px">${esc(ev.codigo)} · v${k.version}${k.estado === 'anulado' ? ' · ANULADO' : ''}</span></div></div>
       <h1 style="margin:20px 0 4px">Contrato de presentación artística</h1><p style="color:#64748B;margin:0 0 18px">Versión ${k.version} · ${esc(fechaTxt(k.creado))}</p>
-      <h3>Contratante</h3><table>${filas([['Nombre', cl.nombre], ['Nombre comercial', cl.nombre_comercial], ['Identificación fiscal', cl.fiscal], ['Local', cl.lugar], ['Dirección', direccionTxt(cl)], ['Teléfono', cl.telefono], ['Correo', cl.email], ['Persona que contrata', cl.contacto]])}</table>
+      <h3>Contratante</h3><table>${filas([['Nombre', cl.nombre], ['Nombre comercial', cl.nombre_comercial], [etiquetaFiscal(cl.pais).replace(' (opcional)', ''), cl.fiscal], ['Local', cl.lugar], ['Dirección', direccionTxt(cl)], ['Teléfono', cl.telefono], ['Correo', cl.email], ['Persona que contrata', cl.contacto]])}</table>
       <h3 style="margin-top:18px">Presentación</h3><table>${filas([['Evento', ev.nombre], ['Agrupación', D.banda?.nombre], ['Tipo', ev.tipo === 'publico' ? 'Público' : 'Privado'], ['Fecha', diaTxt(ev.fecha, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })], ['Local', ev.lugar], ['Dirección', direccionTxt(ev)], ['Llegada', ev.hora_llegada], ['Sound check', ev.hora_soundcheck], ['Presentación', ev.hora_show], ['Final', ev.hora_fin]])}</table>
       <h3 style="margin-top:18px">Honorarios</h3><table>${filas([['Precio total', dinero(k.precio, k.moneda)], ['Anticipo', k.anticipo != null ? dinero(k.anticipo, k.moneda) + (k.anticipo_vence ? ' antes del ' + fechaTxt(k.anticipo_vence) : '') : null], ['Saldo', k.anticipo != null ? dinero(k.precio - k.anticipo, k.moneda) + (k.saldo_vence ? ' antes del ' + fechaTxt(k.saldo_vence) : '') : null]])}</table>
       ${Object.keys(ev.cubre || {}).length ? `<h3 style="margin-top:18px">Logística a cargo de cada parte</h3><table>${filas(CUBRE.filter(([x]) => ev.cubre[x]).map(([x, t]) => [t, (QUIEN.find((q) => q[0] === ev.cubre[x].quien) || ['', ''])[1] + (ev.cubre[x].forma ? ' · ' + ev.cubre[x].forma : '')]))}</table>` : ''}
@@ -247,7 +251,7 @@ function formCliente(cl, alGuardar) {
   const v = (k) => esc(cl?.[k] || '');
   const md = modal(cl ? 'Editar cliente' : 'Cliente nuevo', `<div class="fila"><label class="campo">Nombre (persona o empresa)<input name="nombre" value="${v('nombre')}" required></label><label class="campo">Nombre comercial<input name="nombre_comercial" value="${v('nombre_comercial')}"></label></div>
     <div class="fila3"><label class="campo">Tipo<select name="tipo"><option value="empresa">Empresa</option><option value="persona"${cl?.tipo === 'persona' ? ' selected' : ''}>Persona</option></select></label><label class="campo">Teléfono<input name="telefono" value="${v('telefono')}"></label><label class="campo">WhatsApp<input name="whatsapp" value="${v('whatsapp')}"></label></div>
-    <div class="fila"><label class="campo">Correo<input type="email" name="email" value="${v('email')}"></label><label class="campo">RNC / identificación fiscal<input name="fiscal" value="${v('fiscal')}"></label></div>
+    <div class="fila"><label class="campo">Correo<input type="email" name="email" value="${v('email')}"></label><label class="campo"><span class="fiscal-et">${esc(etiquetaFiscal(cl?.pais))}</span><input name="fiscal" value="${v('fiscal')}"></label></div>
     <label class="campo">Local donde se toca (si es discoteca, salón…)<input name="lugar" value="${v('lugar')}" placeholder="Mango Club"></label>${camposDireccion(cl || {})}
     <div class="fila"><label class="campo">Persona que contrata / contacto el día<input name="contacto_nombre" value="${v('contacto_nombre')}"></label><label class="campo">Teléfono del contacto<input name="contacto_telefono" value="${v('contacto_telefono')}"></label></div>
     <label class="campo">Notas<textarea name="notas" rows="2">${v('notas')}</textarea></label>`, { pie: '<button class="btn" data-cerrar>Cancelar</button><button class="btn prim" id="gc">Guardar</button>', ancho: 760 });
@@ -292,7 +296,7 @@ async function vEnsayos(c, a, b) {
 async function formEnsayo(c, s, fechaIni) {
   if (!puede('ensayos.editar')) { c.innerHTML = '<div class="aviso mal">Su rol no crea ensayos.</div>'; return; }
   const [B, M, ST] = await Promise.all([api('bandas'), api('musicos'), api('estudios').catch(() => [])]);
-  const activos = M.filter((m) => m.activo);
+  const activos = M.filter((m) => m.activo && m.tipo !== 'oficina');
   let citados = new Set(s ? s.citados.map((m) => m.id) : []);
   const rep = s ? s.repertorio.map((x) => ({ ...x })) : [];
   c.innerHTML = `<div class="cab"><div><div class="mut peq"><a href="#/ensayos">Ensayos</a> /</div><h1>${s ? 'Editar ensayo' : 'Nuevo ensayo'}</h1></div></div>

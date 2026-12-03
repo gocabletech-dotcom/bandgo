@@ -104,7 +104,7 @@ async function tabNomina(pc, e) {
       $('#gg', pc).onchange = (ev) => { const g = N.guardados.find((x) => x.id === Number(ev.target.value)); if (g) extras.push({ concepto: g.nombre, categoria: g.categoria, monto: g.monto, moneda: g.moneda, gasto_id: g.id, musico_id: '' }); pinta(); };
       $('#comb', pc).onclick = () => { extras.push({ concepto: 'Combustible', categoria: 'Transporte terrestre y combustible', monto: '', moneda: M, musico_id: '' }); pinta(); $$('[data-k=monto]', pc).pop()?.focus(); };
       $('#otro', pc).onclick = () => { extras.push({ concepto: '', categoria: 'Otros', monto: '', moneda: M, musico_id: '' }); pinta(); $$('[data-k=concepto]', pc).pop()?.focus(); };
-      $('#addm', pc).onclick = async () => { const L = (await api('musicos')).filter((m) => m.activo && !filas.some((f) => f.musico_id === m.id));
+      $('#addm', pc).onclick = async () => { const L = (await api('musicos')).filter((m) => m.activo && m.tipo !== 'oficina' && !filas.some((f) => f.musico_id === m.id));
         const md = modal('Agregar a la nómina', `<label class="campo">Integrante<select name="m">${L.map((m) => `<option value="${m.id}">${esc(m.nombre)} · ${esc(m.instrumento || '')}</option>`).join('')}</select></label><label class="chk"><input type="checkbox" name="s" checked> Es sustituto</label>`, { pie: '<button class="btn prim" id="ok">Agregar</button>' });
         $('#ok', md.el).onclick = () => { const m = L.find((x) => x.id === Number($('[name=m]', md.el).value)); if (m) filas.push({ musico_id: m.id, nombre: m.nombre, instrumento: m.instrumento, acordado: m.tarifa, moneda: M, sustituto: $('[name=s]', md.el).checked }); md.cerrar(); pinta(); }; };
       $('#cn', pc).onclick = () => tabNomina(pc, e);

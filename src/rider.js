@@ -12,7 +12,7 @@ const EVENTO_VISIBLE = "('cotizacion','negociacion','cancelado')";
 const num = (v, min, max, def) => { const n = Number(v); return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n * 100) / 100)) : def; };
 const hoy = () => new Date().toISOString().slice(0, 10);
 const norm = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\./g, '').trim();
-const EUROPA = ['espana', 'francia', 'italia', 'alemania', 'portugal', 'paises bajos', 'holanda', 'belgica', 'suiza', 'austria', 'reino unido', 'inglaterra', 'irlanda', 'suecia', 'noruega', 'dinamarca', 'grecia', 'polonia'];
+const EUROPA = ['europa', 'espana', 'francia', 'italia', 'alemania', 'portugal', 'paises bajos', 'holanda', 'belgica', 'suiza', 'austria', 'reino unido', 'inglaterra', 'irlanda', 'suecia', 'noruega', 'dinamarca', 'grecia', 'polonia'];
 export function alcanceDePais(pais) {
   const p = norm(pais);
   if (['republica dominicana', 'rd', 'dominicana', 'do'].includes(p)) return 'rd';

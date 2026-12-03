@@ -169,7 +169,7 @@ const puede = (p) => ME && ME.permisos && ME.permisos.includes(p);
 const MENU = [
   { g: 'Principal', i: [['inicio', 'Resumen general', 'home'], ['calendario', 'Calendario', 'cal', 0, 'eventos.ver'], ['ensayos', 'Ensayos', 'music', 0, 'ensayos.ver']] },
   { g: 'Booking', i: [['eventos', 'Conciertos y eventos', 'star', 0, 'eventos.ver'], ['clientes', 'Clientes', 'brief', 0, 'clientes.ver'], ['comisiones', 'Comisiones', 'pct', 0, 'comisiones.ver']] },
-  { g: 'Equipo', i: [['bandas', 'Bandas', 'band', 0, 'bandas.ver'], ['integrantes', 'Integrantes', 'users', 0, 'musicos.ver']] },
+  { g: 'Equipo', i: [['bandas', 'Bandas', 'band', 0, 'bandas.ver'], ['integrantes', 'Integrantes y oficina', 'users', 0, 'musicos.ver']] },
   { g: 'Finanzas', i: [['finanzas', 'Finanzas y caja', 'money', 0, 'finanzas.ver'], ['nominas', 'Nóminas', 'wallet', 0, 'nomina.ver'], ['cuadres', 'Cuadres', 'check', 0, 'finanzas.ver'], ['gastos', 'Gastos generales', 'receipt', 0, 'gastos.generales'], ['funciones', 'Funciones y gastos guardados', 'pct', 0, 'nomina.ver']] },
   { g: 'Operación', i: [['viajes', 'Giras y viajes', 'plane', 0, 'viajes.ver'], ['itinerarios', 'Itinerarios', 'map', 0, 'viajes.ver'], ['rider', 'Rider técnico', 'rider', 0, 'rider.ver']] },
   { g: 'Comunicación', i: [['comunicados', 'Comunicados', 'mega', 0, 'comunicados.ver'], ['chat', 'Chat', 'chat', 0, 'chat.usar']] },
@@ -177,7 +177,7 @@ const MENU = [
   { g: 'Mi perfil de músico', i: [['mi-musico', 'Mis pagos, agenda e itinerario', 'music', 0, '@musico']] },
   { g: 'Configuración', i: [['empresa', 'Empresa', 'gear', 0, 'empresa.ver'], ['usuarios', 'Usuarios y permisos', 'shield', 0, 'usuarios.ver'], ['cuenta', 'Mi cuenta', 'key']] },
 ];
-const TITULOS = { funciones: 'Funciones y gastos guardados', 'mi-musico': 'Mi perfil de músico', comunicados: 'Comunicados', chat: 'Chat', reportes: 'Reportes', rider: 'Rider técnico', viajes: 'Giras y viajes', itinerarios: 'Itinerarios', finanzas: 'Finanzas y caja', nominas: 'Nóminas', cuadres: 'Cuadres', gastos: 'Gastos generales', comisiones: 'Comisiones', recibo: 'Recibo', calendario: 'Calendario', ensayos: 'Ensayos', eventos: 'Conciertos y eventos', clientes: 'Clientes', contrato: 'Contrato', inicio: 'Resumen general', bandas: 'Bandas', integrantes: 'Integrantes', empresa: 'Empresa', usuarios: 'Usuarios y permisos', cuenta: 'Mi cuenta', auditoria: 'Bitácora' };
+const TITULOS = { funciones: 'Funciones y gastos guardados', 'mi-musico': 'Mi perfil de músico', comunicados: 'Comunicados', chat: 'Chat', reportes: 'Reportes', rider: 'Rider técnico', viajes: 'Giras y viajes', itinerarios: 'Itinerarios', finanzas: 'Finanzas y caja', nominas: 'Nóminas', cuadres: 'Cuadres', gastos: 'Gastos generales', comisiones: 'Comisiones', recibo: 'Recibo', calendario: 'Calendario', ensayos: 'Ensayos', eventos: 'Conciertos y eventos', clientes: 'Clientes', contrato: 'Contrato', inicio: 'Resumen general', bandas: 'Bandas', integrantes: 'Integrantes y oficina', empresa: 'Empresa', usuarios: 'Usuarios y permisos', cuenta: 'Mi cuenta', auditoria: 'Bitácora' };
 function marco(seccion, titulo) {
   const E = ME.empresa;
   const nav = MENU.map((g) => { const items = g.i.filter((x) => !x[4] || (x[4] === '@musico' ? !!ME.mi_musico : puede(x[4]))); if (!items.length) return '';
@@ -267,7 +267,7 @@ async function fichaBanda(c, id) {
     ${b.notas ? `<div class="card"><h2>Notas</h2><p style="white-space:pre-line;margin:8px 0 0">${esc(b.notas)}</p></div>` : ''}`;
   if ($('#edit')) $('#edit').onclick = () => formBanda(c, b);
   if ($('#miem')) $('#miem').onclick = async () => {
-    const todos = (await api('musicos')).filter((m) => m.activo);
+    const todos = (await api('musicos')).filter((m) => m.activo && m.tipo !== 'oficina');
     const en = new Map(b.integrantes.map((m) => [m.id, m]));
     const m = modal('Integrantes de ' + b.nombre, `<p class="mut" style="margin:0">Marque quién toca en esta banda. La tarifa aquí es la de esta banda (si es distinta a la suya base).</p>
       <div style="display:flex;flex-direction:column;gap:8px;max-height:52vh;overflow:auto">${todos.map((x) => { const y = en.get(x.id); return `<div style="display:grid;grid-template-columns:auto 1fr 140px 110px;gap:10px;align-items:center;padding:8px;border:1px solid var(--borde);border-radius:10px">
@@ -282,39 +282,57 @@ async function fichaBanda(c, id) {
 }
 
 // ---------- integrantes ----------
+const CARGOS = { manager: 'Manager', booking: 'Booking', administracion: 'Administración', contabilidad: 'Contabilidad', asistente: 'Asistente', produccion: 'Producción', prensa: 'Prensa y redes', otro: 'Otro' };
+const TIPOS_P = { musico: 'Músico', sonidista: 'Sonidista', tecnico: 'Técnico / crew', oficina: 'Personal de oficina' };
+const puestoDe = (m) => (m.tipo === 'oficina' ? CARGOS[m.cargo] || 'Oficina' : m.instrumento || (m.tipo === 'sonidista' ? 'Sonidista' : m.tipo === 'tecnico' ? 'Técnico / crew' : ''));
 async function vIntegrantes(c, a, b) {
   if (a === 'nuevo') return formMusico(c, null);
+  if (a === 'nuevo-oficina') return formMusico(c, null, 'oficina');
   if (a && /^\d+$/.test(a)) return fichaMusico(c, Number(a), b);
-  const [L, B] = await Promise.all([api('musicos'), api('bandas')]);
-  let filtro = 'todos', q = '';
-  c.innerHTML = `<div class="cab"><h1>Integrantes</h1><div class="acc">${puede('musicos.crear') ? '<a class="btn prim" href="#/integrantes/nuevo">+ Integrante</a>' : ''}</div></div>
+  const [L, B, U] = await Promise.all([api('musicos'), api('bandas'), puede('usuarios.ver') ? api('usuarios').then((r) => r.usuarios).catch(() => []) : []]);
+  let filtro = sessionStorage.getItem('bg_fil_int') || 'todos', q = '';
+  if (!['todos', 'musicos', 'oficina', 'docs', 'baja'].includes(filtro) && !B.some((x) => 'b' + x.id === filtro)) filtro = 'todos';
+  // usuarios de la oficina que todavía no tienen ficha (para crearla con un clic)
+  const conFicha = new Set(L.filter((m) => m.usuario_id).map((m) => m.usuario_id));
+  const sinFicha = U.filter((u) => u.activo && ['admin', 'manager', 'booking'].includes(u.rol) && !conFicha.has(u.id));
+  c.innerHTML = `<div class="cab"><div><h1>Integrantes y oficina</h1><div class="mut" style="margin-top:4px">Músicos, sonidistas y técnicos, y también el personal de oficina que no toca: manager, booking, administración…</div></div><div class="acc">${puede('musicos.crear') ? '<a class="btn" href="#/integrantes/nuevo-oficina">+ Personal de oficina</a><a class="btn prim" href="#/integrantes/nuevo">+ Integrante (músico)</a>' : ''}</div></div>
     <div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center"><div style="display:flex;gap:6px;flex-wrap:wrap" id="fil">
-      <button class="btn chico prim" data-f="todos">Todos</button>${B.filter((x) => x.activa).map((x) => `<button class="btn chico" data-f="b${x.id}">${esc(x.nombre)}</button>`).join('')}${puede('documentos.ver') ? '<button class="btn chico" data-f="docs">Documentos por vencer</button>' : ''}<button class="btn chico" data-f="baja">De baja</button></div>
-      <input id="q" placeholder="Buscar nombre o instrumento" aria-label="Buscar integrante" style="height:38px;border:1px solid var(--borde2);border-radius:8px;padding:0 12px;min-width:240px"></div>
-    <div class="grid4" id="lista"></div>`;
+      ${[['todos', 'Todos'], ['musicos', 'Músicos y técnicos'], ['oficina', 'Oficina']].map(([k, t]) => `<button class="btn chico" data-f="${k}">${t}</button>`).join('')}${B.filter((x) => x.activa).map((x) => `<button class="btn chico" data-f="b${x.id}">${esc(x.nombre)}</button>`).join('')}${puede('documentos.ver') ? '<button class="btn chico" data-f="docs">Documentos por vencer</button>' : ''}<button class="btn chico" data-f="baja">De baja</button></div>
+      <input id="q" placeholder="Buscar nombre, instrumento o cargo" aria-label="Buscar" style="height:38px;border:1px solid var(--borde2);border-radius:8px;padding:0 12px;min-width:240px"></div>
+    <div id="sinf"></div><div class="grid4" id="lista"></div>`;
   const dibujar = () => {
-    const V = L.filter((m) => (filtro === 'baja' ? !m.activo : m.activo) && (filtro === 'todos' || filtro === 'baja' || (filtro === 'docs' ? m.alerta_doc || m.sin_pasaporte : m.bandas.some((x) => 'b' + x.id === filtro))) && (!q || (m.nombre + ' ' + (m.instrumento || '')).toLowerCase().includes(q)));
+    $$('#fil button').forEach((x) => x.classList.toggle('prim', x.dataset.f === filtro));
+    const V = L.filter((m) => (filtro === 'baja' ? !m.activo : m.activo) && (filtro === 'todos' || filtro === 'baja' || (filtro === 'musicos' ? m.tipo !== 'oficina' : filtro === 'oficina' ? m.tipo === 'oficina' : filtro === 'docs' ? m.alerta_doc || m.sin_pasaporte : m.bandas.some((x) => 'b' + x.id === filtro))) && (!q || (m.nombre + ' ' + puestoDe(m)).toLowerCase().includes(q)));
     $('#lista').innerHTML = V.length ? V.map((m) => `<a class="card" href="#/integrantes/${m.id}" style="display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;text-decoration:none;color:inherit">${fotoAv(m.foto_url, m.nombre, 'g')}
-      <div><div style="font-weight:700;font-size:15px">${esc(m.nombre)}</div><div class="mut peq">${esc(m.instrumento || (m.tipo === 'sonidista' ? 'Sonidista' : ''))}</div></div>
-      <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:center">${m.bandas.map((x) => `<span class="tag">${esc(x.nombre)}</span>`).join('')}</div>
-      ${m.alerta_doc ? `<span class="est ${m.alerta_doc.nivel === 'aviso' ? 'adv' : 'mal'}">${m.alerta_doc.dias < 0 ? 'Documento vencido' : 'Documento vence en ' + m.alerta_doc.dias + ' días'}</span>` : m.sin_pasaporte ? '<span class="est gr">Falta el pasaporte</span>' : m.sin_pasaporte === false ? '<span class="est ok">Documentos al día</span>' : ''}
-      <span class="peq ${m.portal ? '' : 'mut'}">${m.portal ? 'Con acceso al portal' : 'Sin acceso al portal'}</span></a>`).join('') : '<div class="card vacio" style="grid-column:1/-1">No hay integrantes aquí.</div>';
+      <div><div style="font-weight:700;font-size:15px">${esc(m.nombre)}</div><div class="mut peq">${esc(puestoDe(m))}</div></div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:center">${m.tipo === 'oficina' ? '<span class="tag gris">Oficina</span>' : ''}${m.bandas.map((x) => `<span class="tag">${esc(x.nombre)}</span>`).join('')}</div>
+      ${m.alerta_doc ? `<span class="est ${m.alerta_doc.nivel === 'aviso' ? 'adv' : 'mal'}">${m.alerta_doc.dias < 0 ? 'Documento vencido' : 'Documento vence en ' + m.alerta_doc.dias + ' días'}</span>` : m.tipo === 'oficina' ? '' : m.sin_pasaporte ? '<span class="est gr">Falta el pasaporte</span>' : m.sin_pasaporte === false ? '<span class="est ok">Documentos al día</span>' : ''}
+      <span class="peq ${m.portal ? '' : 'mut'}">${m.portal ? (m.tipo === 'oficina' ? 'Entra a la plataforma' : 'Con acceso al portal') : (m.tipo === 'oficina' ? 'Sin usuario (no entra)' : 'Sin acceso al portal')}</span></a>`).join('')
+      : `<div class="card vacio" style="grid-column:1/-1">${filtro === 'oficina' ? 'Todavía no hay personal de oficina. Toque «+ Personal de oficina» para agregar al manager, al booking o a quien trabaje en la administración.' : 'No hay nadie aquí.'}</div>`;
+    $('#sinf').innerHTML = filtro === 'oficina' && sinFicha.length && puede('musicos.crear') ? `<div class="card" style="margin-bottom:14px;display:flex;flex-direction:column;gap:10px"><div><b>Usuarios de la oficina sin ficha</b><div class="mut peq">Ya entran a la plataforma. Créeles su ficha para ponerles cargo, funciones con pago, pasaporte y datos de pago.</div></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">${sinFicha.map((u) => `<button class="btn chico" data-cf="${u.id}">+ Ficha de ${esc(u.nombre)} · ${esc(u.rol_nombre || u.rol)}</button>`).join('')}</div></div>` : '';
+    $$('[data-cf]').forEach((bt) => (bt.onclick = () => trabajando(bt, async () => { const u = sinFicha.find((x) => x.id === Number(bt.dataset.cf));
+      const r = await api('musicos', { method: 'POST', body: { nombre: u.nombre, email: u.email, tipo: 'oficina', cargo: ['manager', 'booking'].includes(u.rol) ? u.rol : 'administracion' } });
+      await api(`musicos/${r.id}/enlazar`, { method: 'POST', body: { usuario_id: u.id } }); toast('Ficha creada'); location.hash = '#/integrantes/' + r.id; })));
   };
-  $('#fil').onclick = (e) => { const bt = e.target.closest('button'); if (!bt) return; filtro = bt.dataset.f; $$('#fil button').forEach((x) => x.classList.toggle('prim', x === bt)); dibujar(); };
+  $('#fil').onclick = (e) => { const bt = e.target.closest('button'); if (!bt) return; filtro = bt.dataset.f; sessionStorage.setItem('bg_fil_int', filtro); dibujar(); };
   $('#q').oninput = (e) => { q = e.target.value.toLowerCase().trim(); dibujar(); };
   dibujar();
 }
-async function formMusico(c, m) {
+async function formMusico(c, m, tipoIni) {
   if (!puede(m ? 'musicos.editar' : 'musicos.crear')) { c.innerHTML = '<div class="aviso mal">Su rol no puede hacer esto.</div>'; return; }
   const B = (await api('bandas')).filter((x) => x.activa); let foto = null;
   const en = new Set((m?.bandas || []).map((x) => x.id));
-  c.innerHTML = `<div class="cab"><div><div class="mut peq"><a href="#/integrantes">Integrantes</a> /</div><h1>${m ? 'Editar integrante' : 'Nuevo integrante'}</h1></div></div>
+  const tipo0 = m?.tipo || tipoIni || 'musico';
+  c.innerHTML = `<div class="cab"><div><div class="mut peq"><a href="#/integrantes">Integrantes y oficina</a> /</div><h1>${m ? 'Editar ' + (tipo0 === 'oficina' ? 'personal de oficina' : 'integrante') : tipo0 === 'oficina' ? 'Nuevo personal de oficina' : 'Nuevo integrante'}</h1></div></div>
     <form class="card" id="f" style="display:flex;flex-direction:column;gap:16px;max-width:900px">
       <div class="subir"><span id="ft">${fotoAv(m?.foto_url, m?.nombre || '?', 'g')}</span><div><button type="button" class="btn chico" id="subeFoto">${ico('cam')} ${m?.foto_url ? 'Cambiar foto' : 'Subir foto de perfil'}</button><div class="mut peq" style="margin-top:6px">Se ve en la nómina, el itinerario, el chat y el stage plot.</div></div></div>
       <div class="fila3"><label class="campo">Nombre completo<input name="nombre" required value="${esc(m?.nombre || '')}"></label>
-        <label class="campo">Instrumento o función<input name="instrumento" value="${esc(m?.instrumento || '')}" placeholder="Trompeta, voz, bajo…"></label>
-        <label class="campo">Tipo<select name="tipo">${[['musico', 'Músico'], ['sonidista', 'Sonidista'], ['tecnico', 'Técnico / crew']].map(([v, t]) => `<option value="${v}"${(m?.tipo || 'musico') === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label></div>
-      <div class="fila3"><label class="campo">Correo<input type="email" name="email" value="${esc(m?.email || '')}"><small>Para darle acceso a su portal.</small></label>
+        <label class="campo">Tipo<select name="tipo">${Object.entries(TIPOS_P).map(([v, t]) => `<option value="${v}"${tipo0 === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
+        <label class="campo solo-mus">Instrumento o función<input name="instrumento" value="${esc(m?.instrumento || '')}" placeholder="Trompeta, voz, bajo…"></label>
+        <label class="campo solo-ofi">Cargo<select name="cargo">${Object.entries(CARGOS).map(([v, t]) => `<option value="${v}"${(m?.cargo || 'manager') === v ? ' selected' : ''}>${t}</option>`).join('')}</select><small>Cómo cobra (fijo o %) se pone después en su ficha, en «Funciones con pago».</small></label></div>
+      <div class="aviso mor solo-ofi">El personal de oficina no toca: no entra en las bandas ni en la nómina de músicos. Puede ser booking o manager de los eventos aunque no tenga usuario, y cobra por sus funciones (fijo o %) como comisión. Si quiere que entre a BandGo, después de guardar toque «Dar acceso a la plataforma».</div>
+      <div class="fila3"><label class="campo">Correo<input type="email" name="email" value="${esc(m?.email || '')}"><small>Para darle acceso a su portal o a la plataforma.</small></label>
         <label class="campo">Teléfono<input name="telefono" inputmode="tel" value="${esc(m?.telefono || '')}"></label>
         <label class="campo">WhatsApp<input name="whatsapp" inputmode="tel" value="${esc(m?.whatsapp || '')}"></label></div>
       <div class="fila3"><label class="campo">Fecha de nacimiento<input type="date" name="nacimiento" value="${esc(m?.nacimiento || '')}"></label>
@@ -322,15 +340,18 @@ async function formMusico(c, m) {
         <label class="campo">Dirección<input name="direccion" value="${esc(m?.direccion || '')}"></label></div>
       <div class="fila3"><label class="campo">Contacto de emergencia<input name="emergencia_nombre" value="${esc(m?.emergencia_nombre || '')}"></label>
         <label class="campo">Teléfono de emergencia<input name="emergencia_telefono" inputmode="tel" value="${esc(m?.emergencia_telefono || '')}"></label>
-        <div class="fila" style="gap:8px"><label class="campo">Tarifa base<input name="tarifa" inputmode="decimal" value="${m?.tarifa ?? ''}"></label><label class="campo">Moneda<select name="tarifa_moneda">${['USD', 'DOP', 'EUR'].map((x) => `<option${(m?.tarifa_moneda || ME.empresa.moneda_base) === x ? ' selected' : ''}>${x}</option>`).join('')}</select></label></div></div>
-      <div class="campo">Bandas<div style="display:flex;flex-wrap:wrap;gap:14px;font-weight:500">${B.map((x) => `<label class="chk"><input type="checkbox" name="b" value="${x.id}" ${en.has(x.id) ? 'checked' : ''}> ${esc(x.nombre)}</label>`).join('') || '<span class="mut">Todavía no hay bandas.</span>'}</div></div>
+        <div class="fila solo-mus" style="gap:8px"><label class="campo">Tarifa base<input name="tarifa" inputmode="decimal" value="${m?.tarifa ?? ''}"></label><label class="campo">Moneda<select name="tarifa_moneda">${['USD', 'DOP', 'EUR'].map((x) => `<option${(m?.tarifa_moneda || ME.empresa.moneda_base) === x ? ' selected' : ''}>${x}</option>`).join('')}</select></label></div></div>
+      <div class="campo solo-mus">Bandas<div style="display:flex;flex-wrap:wrap;gap:14px;font-weight:500">${B.map((x) => `<label class="chk"><input type="checkbox" name="b" value="${x.id}" ${en.has(x.id) ? 'checked' : ''}> ${esc(x.nombre)}</label>`).join('') || '<span class="mut">Todavía no hay bandas.</span>'}</div></div>
       <label class="campo">Notas<textarea name="notas" rows="2">${esc(m?.notas || '')}</textarea></label>
       <div style="display:flex;gap:10px;justify-content:space-between;flex-wrap:wrap">${m && puede('musicos.eliminar') ? `<button type="button" class="btn peligro" id="baja">${m.activo ? 'Dar de baja' : 'Volver a activar'}</button>` : '<span></span>'}<div style="display:flex;gap:10px"><a class="btn" href="#/integrantes${m ? '/' + m.id : ''}">Cancelar</a><button class="btn prim">Guardar</button></div></div>
     </form>`;
+  const verTipo = () => { const ofi = $('[name=tipo]').value === 'oficina'; $$('.solo-mus').forEach((x) => (x.hidden = ofi)); $$('.solo-ofi').forEach((x) => (x.hidden = !ofi)); };
+  $('[name=tipo]').onchange = verTipo; verTipo();
   $('#subeFoto').onclick = async () => { const r = await elegirArchivo('foto_musico'); if (r) { foto = r.clave; $('#ft').innerHTML = `<img class="av g" src="${esc(r.url)}" alt="">`; } };
   if ($('#baja')) $('#baja').onclick = (ev) => trabajando(ev.target, async () => { await api('musicos/' + m.id, { method: 'PUT', body: { activo: !m.activo } }); location.hash = '#/integrantes'; });
   $('#f').onsubmit = (ev) => { ev.preventDefault(); trabajando($('button.prim', ev.target), async () => {
     const d = datosDe(ev.target); delete d.b; d.bandas = $$('input[name=b]:checked', ev.target).map((i) => Number(i.value)); if (foto) d.foto = foto;
+    if (d.tipo === 'oficina') { delete d.bandas; d.instrumento = ''; d.tarifa = ''; } else delete d.cargo;
     const r = m ? await api('musicos/' + m.id, { method: 'PUT', body: d }) : await api('musicos', { method: 'POST', body: d });
     toast('Guardado'); location.hash = '#/integrantes/' + (m ? m.id : r.id);
   }); };
@@ -340,22 +361,34 @@ async function fichaMusico(c, id, pest) {
   if (pest === 'editar') return formMusico(c, m);
   const tabs = [['datos', 'Datos'], ...(m.documentos ? [['documentos', 'Pasaporte y visas']] : []), ...(m.cuenta_pago !== undefined && puede('pagos.ver') ? [['pago', 'Datos de pago']] : [])];
   const act = tabs.some((t) => t[0] === pest) ? pest : 'datos';
-  c.innerHTML = `<div class="cab"><div style="display:flex;gap:16px;align-items:center">${fotoAv(m.foto_url, m.nombre, 'g')}<div><div class="mut peq"><a href="#/integrantes">Integrantes</a> /</div><h1>${esc(m.nombre)}</h1>
-      <div class="mut" style="margin-top:4px">${esc(m.instrumento || '')}${m.activo ? '' : ' · <b>De baja</b>'}</div><div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">${m.bandas.map((x) => `<span class="tag">${esc(x.nombre)}</span>`).join('')}</div></div></div>
-    <div class="acc">${puede('musicos.editar') ? `<a class="btn" href="#/integrantes/${id}/editar">Editar</a>` : ''}${puede('usuarios.invitar') && !m.portal ? '<button class="btn mor" id="inv">Dar acceso al portal</button>' : m.portal ? '<span class="est ok">Tiene acceso a su portal</span>' : ''}</div></div>
+  c.innerHTML = `<div class="cab"><div style="display:flex;gap:16px;align-items:center">${fotoAv(m.foto_url, m.nombre, 'g')}<div><div class="mut peq"><a href="#/integrantes">Integrantes y oficina</a> /</div><h1>${esc(m.nombre)}</h1>
+      <div class="mut" style="margin-top:4px">${esc(puestoDe(m))}${m.tipo === 'oficina' ? ' · Personal de oficina' : ''}${m.activo ? '' : ' · <b>De baja</b>'}</div><div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">${m.bandas.map((x) => `<span class="tag">${esc(x.nombre)}</span>`).join('')}</div></div></div>
+    <div class="acc">${puede('musicos.editar') ? `<a class="btn" href="#/integrantes/${id}/editar">Editar</a>` : ''}${puede('usuarios.invitar') && !m.portal ? `<button class="btn mor" id="inv">${m.tipo === 'oficina' ? 'Dar acceso a la plataforma' : 'Dar acceso al portal'}</button>` : m.portal ? `<span class="est ok">${m.tipo === 'oficina' ? 'Entra a la plataforma' : 'Tiene acceso a su portal'}</span>` : ''}</div></div>
     <div class="pestanas" role="tablist">${tabs.map(([k, t]) => `<button role="tab" class="${k === act ? 'act' : ''}" data-t="${k}">${t}</button>`).join('')}</div><div id="pc"></div>`;
   $$('.pestanas button').forEach((bt) => (bt.onclick = () => { location.hash = `#/integrantes/${id}/${bt.dataset.t}`; }));
-  if ($('#inv')) $('#inv').onclick = (ev) => trabajando(ev.target, async () => {
-    const r = await api(`musicos/${id}/invitar`, { method: 'POST' });
+  if ($('#inv')) $('#inv').onclick = async (ev) => {
+    let rolO = null;
+    if (m.tipo === 'oficina') {
+      if (!m.email) { toast('Agregue primero su correo (Editar)'); return; }
+      rolO = await new Promise((ok) => { const ops = [['manager', 'Manager'], ['booking', 'Booking'], ...(ME.rol === 'dueno' ? [['admin', 'Administrador']] : [])];
+        const md = modal('Dar acceso a la plataforma', `<p class="mut" style="margin:0">${esc(m.nombre)} recibirá un enlace para crear su contraseña y entrar a BandGo con este rol:</p>
+          <label class="campo">Rol<select name="rol">${ops.map(([v, t]) => `<option value="${v}"${(m.cargo === 'booking' ? 'booking' : 'manager') === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label><div id="rdet"></div>`, { pie: '<button class="btn" data-cerrar>Cancelar</button><button class="btn prim" id="ok">Enviar invitación</button>' });
+        detalleRolEn($('[name=rol]', md.el), $('#rdet', md.el));
+        $('#ok', md.el).onclick = () => { const v = $('[name=rol]', md.el).value; md.cerrar(); ok(v); }; });
+      if (!rolO) return;
+    }
+    trabajando(ev.target, async () => {
+    const r = await api(`musicos/${id}/invitar`, { method: 'POST', body: rolO ? { rol: rolO } : {} });
     if (r.enlazado) { toast('Ese correo ya es de la oficina: quedó enlazado sin cambiarle el acceso'); return fichaMusico(c, id, pest); }
-    modal('Acceso al portal', `${r.enviado ? `<div class="aviso ok">Le mandamos la invitación a ${esc(m.email)}.</div>` : '<div class="aviso adv">Los correos no están activados en la plataforma. Mándele este enlace por WhatsApp:</div>'}<label class="campo">Enlace (vence en 7 días)<input readonly value="${esc(r.enlace)}" onclick="this.select()"></label>`, { pie: `${m.whatsapp ? `<a class="btn" target="_blank" rel="noopener" href="https://wa.me/${esc(m.whatsapp)}?text=${encodeURIComponent('Hola ' + m.nombre.split(' ')[0] + ', este es tu acceso a BandGo: ' + r.enlace)}">Enviar por WhatsApp</a>` : ''}<button class="btn prim" data-cerrar>Listo</button>` });
-  });
+    modal(m.tipo === 'oficina' ? 'Acceso a la plataforma' : 'Acceso al portal', `${r.enviado ? `<div class="aviso ok">Le mandamos la invitación a ${esc(m.email)}.</div>` : '<div class="aviso adv">Los correos no están activados en la plataforma. Mándele este enlace por WhatsApp:</div>'}<label class="campo">Enlace (vence en 7 días)<input readonly value="${esc(r.enlace)}" onclick="this.select()"></label>`, { pie: `${m.whatsapp ? `<a class="btn" target="_blank" rel="noopener" href="https://wa.me/${esc(m.whatsapp)}?text=${encodeURIComponent('Hola ' + m.nombre.split(' ')[0] + ', este es tu acceso a BandGo: ' + r.enlace)}">Enviar por WhatsApp</a>` : ''}<button class="btn prim" data-cerrar>Listo</button>` });
+    });
+  };
   const pc = $('#pc');
   if (act === 'datos') {
     const f = (t, v) => `<div><div class="mut peq">${t}</div><div style="font-weight:600;margin-top:2px">${esc(v || '—')}</div></div>`;
-    pc.innerHTML = `<div class="card" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px">${f('Correo', m.email)}${f('Teléfono', m.telefono)}${f('WhatsApp', m.whatsapp)}${m.direccion !== undefined ? f('Nacimiento', m.nacimiento ? fechaTxt(m.nacimiento) : '') + f('País de residencia', m.pais_residencia) + f('Dirección', m.direccion) + f('Emergencia', [m.emergencia_nombre, m.emergencia_telefono].filter(Boolean).join(' · ')) : ''}${f('Tarifa base', m.tarifa != null ? dinero(m.tarifa, m.tarifa_moneda) : '')}${f('Tipo', { musico: 'Músico', sonidista: 'Sonidista', tecnico: 'Técnico / crew' }[m.tipo])}</div>
+    pc.innerHTML = `<div class="card" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px">${f('Correo', m.email)}${f('Teléfono', m.telefono)}${f('WhatsApp', m.whatsapp)}${m.direccion !== undefined ? f('Nacimiento', m.nacimiento ? fechaTxt(m.nacimiento) : '') + f('País de residencia', m.pais_residencia) + f('Dirección', m.direccion) + f('Emergencia', [m.emergencia_nombre, m.emergencia_telefono].filter(Boolean).join(' · ')) : ''}${m.tipo === 'oficina' ? f('Cargo', CARGOS[m.cargo] || 'Oficina') : f('Tarifa base', m.tarifa != null ? dinero(m.tarifa, m.tarifa_moneda) : '')}${f('Tipo', TIPOS_P[m.tipo])}</div>
       ${m.notas ? `<div class="card"><h2>Notas</h2><p style="white-space:pre-line;margin:8px 0 0">${esc(m.notas)}</p></div>` : ''}<div id="funcs"></div>
-      ${puede('usuarios.editar') && !m.portal ? '<div class="card" style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap"><span><b>¿Trabaja también en la oficina?</b><br><span class="peq mut">Si es manager, booking o admin con otro correo, enlácelo a su usuario: sigue con su acceso de oficina y además ve sus pagos de músico.</span></span><button class="btn chico" id="enl">Enlazar a un usuario</button></div>' : ''}`;
+      ${puede('usuarios.editar') && !m.portal ? `<div class="card" style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap"><span><b>${m.tipo === 'oficina' ? '¿Ya tiene usuario en la oficina?' : '¿Trabaja también en la oficina?'}</b><br><span class="peq mut">${m.tipo === 'oficina' ? 'Si ya entra a BandGo con otro correo, enlace esta ficha a su usuario.' : 'Si es manager, booking o admin con otro correo, enlácelo a su usuario: sigue con su acceso de oficina y además ve sus pagos de músico.'}</span></span><button class="btn chico" id="enl">Enlazar a un usuario</button></div>` : ''}`;
     seccionFunciones($('#funcs'), m);
     if ($('#enl')) $('#enl').onclick = async () => { const U = (await api('usuarios')).usuarios.filter((u) => u.activo && ['dueno', 'admin', 'manager', 'booking'].includes(u.rol));
       const md = modal('Enlazar a un usuario de la oficina', `<label class="campo">Usuario<select name="u">${U.map((u) => `<option value="${u.id}">${esc(u.nombre)} · ${esc(u.rol_nombre)} · ${esc(u.email)}</option>`).join('')}</select></label>`, { pie: '<button class="btn" data-cerrar>Cancelar</button><button class="btn prim" id="ok">Enlazar</button>' });
@@ -431,6 +464,7 @@ async function vUsuarios(c) {
   if ($('#inv')) $('#inv').onclick = () => {
     const md = modal('Invitar a la oficina', `<label class="campo">Nombre<input name="nombre"></label><label class="campo">Correo<input type="email" name="email" required></label>
       <label class="campo">Rol<select name="rol">${['admin', 'manager', 'booking'].filter((r) => r !== 'admin' || ME.rol === 'dueno').map((r) => `<option value="${r}">${esc(U.roles[r])}</option>`).join('')}</select></label><div id="ri"></div>
+      <p class="mut peq" style="margin:0">¿No necesita entrar a BandGo o no tiene correo? Regístrela en «Integrantes y oficina → + Personal de oficina»: igual puede ser booking o manager de los eventos.</p>
       <p class="mut peq" style="margin:0">Si esa persona también toca, después de invitarla enlace su ficha de integrante (Integrantes → su ficha → «Enlazar a un usuario»). Así cobra como músico y por sus funciones.</p>`, { pie: '<button class="btn" data-cerrar>Cancelar</button><button class="btn prim" id="gi">Invitar</button>' });
     detalleRolEn($('[name=rol]', md.el), $('#ri', md.el));
     $('#gi', md.el).onclick = (ev) => trabajando(ev.target, async () => { const d = Object.fromEntries($$('input[name],select[name]', md.el).map((i) => [i.name, i.value])); const r = await api('usuarios', { method: 'POST', body: d }); md.cerrar();
@@ -512,10 +546,21 @@ function avisoInvitacion(r, tel, texto) {
 // ---------- direcciones: en EE. UU. calle, ciudad, estado y ZIP; en otros países la dirección corrida ----------
 const ESTADOS_US = { AL: 'Alabama', AK: 'Alaska', AZ: 'Arizona', AR: 'Arkansas', CA: 'California', CO: 'Colorado', CT: 'Connecticut', DE: 'Delaware', DC: 'District of Columbia', FL: 'Florida', GA: 'Georgia', HI: 'Hawaii', ID: 'Idaho', IL: 'Illinois', IN: 'Indiana', IA: 'Iowa', KS: 'Kansas', KY: 'Kentucky', LA: 'Louisiana', ME: 'Maine', MD: 'Maryland', MA: 'Massachusetts', MI: 'Michigan', MN: 'Minnesota', MS: 'Mississippi', MO: 'Missouri', MT: 'Montana', NE: 'Nebraska', NV: 'Nevada', NH: 'New Hampshire', NJ: 'New Jersey', NM: 'New Mexico', NY: 'New York', NC: 'North Carolina', ND: 'North Dakota', OH: 'Ohio', OK: 'Oklahoma', OR: 'Oregon', PA: 'Pennsylvania', PR: 'Puerto Rico', RI: 'Rhode Island', SC: 'South Carolina', SD: 'South Dakota', TN: 'Tennessee', TX: 'Texas', UT: 'Utah', VT: 'Vermont', VA: 'Virginia', WA: 'Washington', WV: 'West Virginia', WI: 'Wisconsin', WY: 'Wyoming' };
 const esUS = (p) => ['us', 'usa', 'eeuu', 'ee uu', 'estados unidos', 'estados unidos de america', 'united states'].includes(String(p || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\./g, '').trim());
+// países ya cargados: República Dominicana, Estados Unidos y Europa; cualquier otro se escribe en «Otro país»
+const PAISES_BASE = ['República Dominicana', 'Estados Unidos', 'Europa'];
+const normP = (p) => String(p || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\./g, '').trim();
+const esRD = (p) => ['republica dominicana', 'rd', 'dominicana', 'do'].includes(normP(p));
+const EUROPA_P = ['europa', 'espana', 'francia', 'italia', 'alemania', 'portugal', 'paises bajos', 'holanda', 'belgica', 'suiza', 'austria', 'reino unido', 'inglaterra', 'irlanda', 'suecia', 'noruega', 'dinamarca', 'grecia', 'polonia'];
+const esEuropa = (p) => EUROPA_P.includes(normP(p));
+const paisBase = (p) => (esRD(p) ? 'República Dominicana' : esUS(p) ? 'Estados Unidos' : normP(p) === 'europa' ? 'Europa' : p ? 'otro' : '');
+// el RNC es solo de República Dominicana; en EE. UU. es el EIN y en Europa el NIF / VAT
+const etiquetaFiscal = (p) => (esUS(p) ? 'EIN / Tax ID (opcional)' : esEuropa(p) ? 'NIF / VAT (opcional)' : esRD(p) || !p ? 'RNC o cédula' : 'Identificación fiscal (opcional)');
 function camposDireccion(o = {}) {
   const v = (k) => esc(o?.[k] || '');
+  const pb = paisBase(o?.pais) || 'República Dominicana';
   return `<div class="dir-bloque" style="display:flex;flex-direction:column;gap:12px">
-    <div class="fila"><label class="campo">País<input name="pais" list="paises-l" value="${v('pais')}" placeholder="República Dominicana, Estados Unidos…"><datalist id="paises-l"><option>República Dominicana</option><option>Estados Unidos</option><option>Puerto Rico</option><option>España</option><option>México</option><option>Colombia</option></datalist></label>
+    <div class="fila"><label class="campo">País<select class="pais-sel" aria-label="País">${PAISES_BASE.map((x) => `<option${pb === x ? ' selected' : ''}>${x}</option>`).join('')}<option value="otro"${pb === 'otro' ? ' selected' : ''}>Otro país…</option></select>
+        <input name="pais" class="pais-otro" value="${pb === 'otro' ? v('pais') : esc(pb)}" placeholder="Escriba el país (España, México…)" style="margin-top:6px"></label>
       <label class="campo">Ciudad<input name="ciudad" value="${v('ciudad')}"></label></div>
     <label class="campo"><span class="dir-et">Dirección</span><input name="direccion" value="${v('direccion')}"></label>
     <div class="fila dir-us"><label class="campo">Estado<select name="estado_us"><option value="">—</option>${Object.entries(ESTADOS_US).map(([k, t]) => `<option value="${k}"${o?.estado_us === k ? ' selected' : ''}>${t} (${k})</option>`).join('')}</select></label>
@@ -523,9 +568,15 @@ function camposDireccion(o = {}) {
 }
 function enlazarDireccion(root) {
   const b = $('.dir-bloque', root); if (!b) return;
-  const p = $('[name=pais]', b), ver = () => { const us = esUS(p.value); $('.dir-us', b).hidden = !us; $('.dir-et', b).textContent = us ? 'Calle y número (Street address)' : 'Dirección completa (calle, número, sector)'; $('[name=direccion]', b).placeholder = us ? '1600 Collins Ave, Suite 200' : 'Av. Winston Churchill 10, Piantini'; if (!us) { $('[name=estado_us]', b).value = ''; $('[name=codigo_postal]', b).value = ''; } };
-  p.addEventListener('input', ver); ver();
+  const sel = $('.pais-sel', b), p = $('[name=pais]', b);
+  const ver = () => { const us = esUS(p.value); $('.dir-us', b).hidden = !us; $('.dir-et', b).textContent = us ? 'Calle y número (Street address)' : 'Dirección completa (calle, número, sector)'; $('[name=direccion]', b).placeholder = us ? '1600 Collins Ave, Suite 200' : esEuropa(p.value) ? 'Calle Mayor 10, 28013 Madrid' : 'Av. Winston Churchill 10, Piantini'; if (!us) { $('[name=estado_us]', b).value = ''; $('[name=codigo_postal]', b).value = ''; }
+    const fe = $('.fiscal-et', root); if (fe) fe.textContent = etiquetaFiscal(p.value); };
+  const verSel = () => { const otro = sel.value === 'otro'; p.hidden = !otro; if (!otro) p.value = sel.value; else if (PAISES_BASE.includes(p.value)) p.value = ''; ver(); if (otro) p.focus(); };
+  sel.addEventListener('change', verSel); p.addEventListener('input', ver);
+  p.hidden = sel.value !== 'otro'; if (sel.value !== 'otro') p.value = sel.value; ver();
 }
+// cuando el formulario cambia el país desde fuera (p. ej. «Usar la dirección del cliente»)
+function ponerPais(root, pais) { const b = $('.dir-bloque', root); if (!b) return; const sel = $('.pais-sel', b), p = $('[name=pais]', b), pb = paisBase(pais) || 'República Dominicana'; sel.value = pb; p.value = pb === 'otro' ? pais : pb; sel.dispatchEvent(new Event('change')); if (pb === 'otro') p.value = pais; p.dispatchEvent(new Event('input')); }
 const direccionTxt = (o) => (o ? (esUS(o.pais) ? [o.direccion, o.ciudad, [o.estado_us, o.codigo_postal].filter(Boolean).join(' '), 'Estados Unidos'] : [o.direccion, o.ciudad, o.pais]).filter(Boolean).join(', ') : '');
 
 // ---------- plataforma (superadmin) ----------

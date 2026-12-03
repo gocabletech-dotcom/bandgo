@@ -8,6 +8,7 @@ import {
   getCookie, SESSION_DAYS, TERMINOS_VERSION, SOPORTE_EMAIL,
 } from './nucleo.js';
 import { ROLES, ROLES_OFICINA, ROLES_2FA } from './permisos.js';
+import { pasarEventosAlUsuario } from './personal.js';
 
 export const COOKIE = 'bg_session';
 const COOKIE_EQ = 'bg_eq';
@@ -215,6 +216,8 @@ export async function rutasPublicas({ req, env, url, ectx, db, mod, idRaw, metho
         rol = CASE WHEN miembros.rol IN ('dueno','admin','manager','booking') AND excluded.rol IN ('musico','sonidista','cliente') THEN miembros.rol ELSE excluded.rol END`).bind(uid, inv.empresa_id, inv.rol),
       db.prepare('UPDATE invitaciones SET usado = 1 WHERE token = ?').bind(h),
       ...(inv.musico_id ? [db.prepare('UPDATE musicos SET usuario_id = ? WHERE id = ? AND empresa_id = ?').bind(uid, inv.musico_id, inv.empresa_id)] : []),
+      // personal de oficina: los eventos donde ya era booking o manager pasan a su usuario
+      ...(inv.musico_id && ['admin', 'manager', 'booking'].includes(inv.rol) ? pasarEventosAlUsuario(db, inv.empresa_id, inv.musico_id, uid) : []),
       ...(inv.cliente_id ? [db.prepare('UPDATE clientes SET usuario_id = ? WHERE id = ? AND empresa_id = ?').bind(uid, inv.cliente_id, inv.empresa_id)] : []),
     ]);
     await auditar({ db, empresa: { id: inv.empresa_id }, user: { id: uid }, req }, 'invitacion_aceptada', 'usuario', uid, `${inv.email} · ${inv.rol}`);

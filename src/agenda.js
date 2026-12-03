@@ -82,16 +82,28 @@ const hayProblema = (r) => r.bloqueos.length || r.choques.length;
 function eventoPub(e, L) {
   const propio = e.booking_id === L.user.id;
   const montos = L.puede('eventos.ver_montos') || propio;
-  return { ...e, precio: montos ? cent(e.precio_c) : null, precio_c: undefined, montos, cubre: e.cubre ? JSON.parse(e.cubre) : {}, estado_nombre: ESTADOS_EVENTO[e.estado], flyer_url: e.flyer_r2 ? '/api/archivo/' + encodeURIComponent(e.flyer_r2) : null, puede_editar: L.puede('eventos.editar') && (propio || L.puede('eventos.editar_todos')) };
+  return { ...e, booking_sel: e.booking_persona_id ? 'p' + e.booking_persona_id : e.booking_id ? 'u' + e.booking_id : '', manager_sel: e.manager_persona_id ? 'p' + e.manager_persona_id : e.manager_id ? 'u' + e.manager_id : '', precio: montos ? cent(e.precio_c) : null, precio_c: undefined, montos, cubre: e.cubre ? JSON.parse(e.cubre) : {}, estado_nombre: ESTADOS_EVENTO[e.estado], flyer_url: e.flyer_r2 ? '/api/archivo/' + encodeURIComponent(e.flyer_r2) : null, puede_editar: L.puede('eventos.editar') && (propio || L.puede('eventos.editar_todos')) };
 }
 async function cargarEvento(db, E, id) {
-  return db.prepare(`SELECT e.*, b.nombre AS banda, c.nombre AS cliente, ub.nombre AS booking, um.nombre AS manager FROM eventos e LEFT JOIN bandas b ON b.id = e.banda_id LEFT JOIN clientes c ON c.id = e.cliente_id
-    LEFT JOIN usuarios ub ON ub.id = e.booking_id LEFT JOIN usuarios um ON um.id = e.manager_id WHERE e.id = ? AND e.empresa_id = ?`).bind(id, E).first();
+  return db.prepare(`SELECT e.*, b.nombre AS banda, c.nombre AS cliente, COALESCE(pb.nombre, ub.nombre) AS booking, COALESCE(pm.nombre, um.nombre) AS manager FROM eventos e LEFT JOIN bandas b ON b.id = e.banda_id LEFT JOIN clientes c ON c.id = e.cliente_id
+    LEFT JOIN usuarios ub ON ub.id = e.booking_id LEFT JOIN usuarios um ON um.id = e.manager_id LEFT JOIN musicos pb ON pb.id = e.booking_persona_id LEFT JOIN musicos pm ON pm.id = e.manager_persona_id WHERE e.id = ? AND e.empresa_id = ?`).bind(id, E).first();
+}
+// booking y manager del evento: «u5» = usuario de la oficina, «p12» = persona del equipo (personal de oficina o músico
+// con función de manager/booking), con o sin usuario. Devuelve { u: usuario_id, p: persona_id } o { e: error }.
+export async function resolverResponsable(db, E, v) {
+  const s = String(v ?? '').trim(); if (!s || s === '0') return { u: null, p: null };
+  if (/^p\d+$/.test(s)) {
+    const m = await db.prepare("SELECT m.id, m.usuario_id, (SELECT 1 FROM miembros mi WHERE mi.usuario_id = m.usuario_id AND mi.empresa_id = ? AND mi.activo = 1 AND mi.rol IN ('dueno','admin','manager','booking')) AS ofi FROM musicos m WHERE m.id = ? AND m.empresa_id = ? AND m.activo = 1").bind(E, Number(s.slice(1)), E).first();
+    return m ? { u: m.ofi ? m.usuario_id : null, p: m.id } : { e: 'El responsable no es válido' };
+  }
+  const uid = Number(s.replace(/^u/, '')); if (!uid) return { e: 'El responsable no es válido' };
+  if (!(await db.prepare("SELECT 1 FROM miembros WHERE usuario_id = ? AND empresa_id = ? AND activo = 1 AND rol IN ('dueno','admin','manager','booking')").bind(uid, E).first())) return { e: 'El responsable no es válido' };
+  const m = await db.prepare('SELECT id FROM musicos WHERE usuario_id = ? AND empresa_id = ? AND activo = 1').bind(uid, E).first();
+  return { u: uid, p: m ? m.id : null };
 }
 async function validarRefs(db, E, d) {
   if (d.cliente_id && !(await db.prepare('SELECT 1 FROM clientes WHERE id = ? AND empresa_id = ?').bind(Number(d.cliente_id), E).first())) return 'El cliente no es válido';
   if (d.banda_id && !(await db.prepare('SELECT 1 FROM bandas WHERE id = ? AND empresa_id = ?').bind(Number(d.banda_id), E).first())) return 'La banda no es válida';
-  for (const k of ['booking_id', 'manager_id']) if (d[k] && !(await db.prepare("SELECT 1 FROM miembros WHERE usuario_id = ? AND empresa_id = ? AND activo = 1 AND rol IN ('dueno','admin','manager','booking')").bind(Number(d[k]), E).first())) return 'El responsable no es válido';
   return null;
 }
 const CUBRE = ['vuelo', 'hospedaje', 'transporte', 'dietas', 'sonido'];
@@ -125,7 +137,7 @@ export async function rutasAgenda(L) {
     const banda = Number(u.searchParams.get('banda')) || null;
     const out = { eventos: [], ensayos: [], bloqueos: [], viajes: [] };
     if (puede('eventos.ver')) {
-      const rs = (await db.prepare(`SELECT e.*, b.nombre AS banda, c.nombre AS cliente, ub.nombre AS booking FROM eventos e LEFT JOIN bandas b ON b.id = e.banda_id LEFT JOIN clientes c ON c.id = e.cliente_id LEFT JOIN usuarios ub ON ub.id = e.booking_id
+      const rs = (await db.prepare(`SELECT e.*, b.nombre AS banda, c.nombre AS cliente, COALESCE(pb.nombre, ub.nombre) AS booking FROM eventos e LEFT JOIN bandas b ON b.id = e.banda_id LEFT JOIN clientes c ON c.id = e.cliente_id LEFT JOIN usuarios ub ON ub.id = e.booking_id LEFT JOIN musicos pb ON pb.id = e.booking_persona_id
         WHERE e.empresa_id = ? AND e.fecha BETWEEN ? AND ? ${banda ? 'AND e.banda_id = ?' : ''} ORDER BY e.fecha, e.hora_show`).bind(...[E, desde, hasta, ...(banda ? [banda] : [])]).all()).results;
       out.eventos = rs.map((e) => eventoPub(e, L));
     }
@@ -196,7 +208,7 @@ export async function rutasAgenda(L) {
   if (mod === 'eventos') {
     if (method === 'GET' && !id) { const e0 = no('eventos.ver'); if (e0) return e0;
       const u = new URL(req.url), estado = u.searchParams.get('estado'), pasados = u.searchParams.get('pasados') === '1';
-      const rs = (await db.prepare(`SELECT e.*, b.nombre AS banda, c.nombre AS cliente, ub.nombre AS booking FROM eventos e LEFT JOIN bandas b ON b.id = e.banda_id LEFT JOIN clientes c ON c.id = e.cliente_id LEFT JOIN usuarios ub ON ub.id = e.booking_id
+      const rs = (await db.prepare(`SELECT e.*, b.nombre AS banda, c.nombre AS cliente, COALESCE(pb.nombre, ub.nombre) AS booking FROM eventos e LEFT JOIN bandas b ON b.id = e.banda_id LEFT JOIN clientes c ON c.id = e.cliente_id LEFT JOIN usuarios ub ON ub.id = e.booking_id LEFT JOIN musicos pb ON pb.id = e.booking_persona_id
         WHERE e.empresa_id = ? ${estado && ESTADOS_EVENTO[estado] ? 'AND e.estado = ?' : ''} AND e.fecha ${pasados ? '<' : '>='} ? ORDER BY e.fecha ${pasados ? 'DESC' : 'ASC'} LIMIT 300`).bind(...[E, ...(estado && ESTADOS_EVENTO[estado] ? [estado] : []), hoy()]).all()).results;
       return json({ eventos: rs.map((e) => eventoPub(e, L)), estados: ESTADOS_EVENTO }); }
     if (method === 'GET' && id && !accion) { const e0 = no('eventos.ver'); if (e0) return e0;
@@ -218,15 +230,16 @@ export async function rutasAgenda(L) {
       if (hayProblema(ag) && !d.excepcion) return json({ error: 'Hay conflictos en esa fecha. Revíselos y, si corresponde, autorice la excepción.', agenda: ag }, 409);
       if (hayProblema(ag) && !puede('eventos.excepcion')) return json({ error: 'Esa fecha tiene bloqueos o choques. Solo un manager puede autorizar la excepción.', agenda: ag }, 403);
       const estado = ESTADOS_MANUALES.includes(d.estado) ? d.estado : 'cotizacion';
-      const booking = Number(d.booking_id) || (L.rol === 'booking' ? user.id : null);
-      if (L.rol === 'booking' && booking !== user.id) return err('Como booking, el evento queda a su nombre', 403);
+      const rb = L.rol === 'booking' ? await resolverResponsable(db, E, 'u' + user.id) : await resolverResponsable(db, E, d.booking_id), rm = await resolverResponsable(db, E, d.manager_id);
+      if (rb.e || rm.e) return err(rb.e || rm.e);
+      const booking = rb.u;
       const usE = datosUS(d); if (usE.e) return err(usE.e);
       const codigo = await siguienteCodigo(db, E, 'EVT');
       const r = await db.prepare(`INSERT INTO eventos (empresa_id, codigo, nombre, tipo, estado, fecha, zona_horaria, hora_llegada, hora_montaje, hora_soundcheck, hora_show, hora_fin, pais, ciudad, lugar, direccion, cliente_id, banda_id, booking_id, manager_id, precio_c, moneda, cubre, notas, creado_por)
         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id`).bind(E, codigo, txt(d.nombre, 120), d.tipo === 'publico' ? 'publico' : 'privado', estado, d.fecha, txt(d.zona_horaria, 60) || empresa.zona_horaria,
         hora(d.hora_llegada), hora(d.hora_montaje), hora(d.hora_soundcheck), hora(d.hora_show), hora(d.hora_fin), txt(d.pais, 40), txt(d.ciudad, 60), txt(d.lugar, 120), txt(d.direccion, 200),
-        Number(d.cliente_id) || null, Number(d.banda_id) || null, booking, Number(d.manager_id) || null, aCentavos(d.precio), moneda(d.moneda, empresa.moneda_base), JSON.stringify(limpiarCubre(d.cubre)), txt(d.notas, 2000), user.id).first();
-      await db.prepare('UPDATE eventos SET estado_us = ?, codigo_postal = ? WHERE id = ?').bind(usE.estado_us, usE.codigo_postal, r.id).run();
+        Number(d.cliente_id) || null, Number(d.banda_id) || null, booking, rm.u, aCentavos(d.precio), moneda(d.moneda, empresa.moneda_base), JSON.stringify(limpiarCubre(d.cubre)), txt(d.notas, 2000), user.id).first();
+      await db.prepare('UPDATE eventos SET estado_us = ?, codigo_postal = ?, booking_persona_id = ?, manager_persona_id = ? WHERE id = ?').bind(usE.estado_us, usE.codigo_postal, rb.p, rm.p, r.id).run();
       if (equipoIni.length) await db.batch(equipoIni.map((m) => db.prepare('INSERT OR IGNORE INTO evento_asignaciones (evento_id, musico_id, funcion) VALUES (?,?,?)').bind(r.id, m.id, m.funcion || null)));
       await db.prepare('INSERT INTO evento_historial (evento_id, usuario_id, cambio) VALUES (?,?,?)').bind(r.id, user.id, `Creado como «${ESTADOS_EVENTO[estado]}»${hayProblema(ag) ? ' · con excepción autorizada' : ''}`).run();
       await auditar(ctx, hayProblema(ag) ? 'evento_creado_excepcion' : 'evento_creado', 'evento', r.id, `${codigo} ${d.nombre} ${d.fecha}`);
@@ -252,15 +265,20 @@ export async function rutasAgenda(L) {
           if (hayProblema(ag) && !puede('eventos.excepcion')) return json({ error: 'Solo un manager puede autorizar la excepción.', agenda: ag }, 403);
         }
         const usE = datosUS(d, e); if (usE.e) return err(usE.e);
+        let rb = { u: e.booking_id, p: e.booking_persona_id }, rm = { u: e.manager_id, p: e.manager_persona_id };
+        if (d.booking_id !== undefined && L.rol !== 'booking') { rb = await resolverResponsable(db, E, d.booking_id); if (rb.e) return err(rb.e); }
+        if (d.manager_id !== undefined) { rm = await resolverResponsable(db, E, d.manager_id); if (rm.e) return err(rm.e); }
         const cambios = [];
+        if (rb.p !== e.booking_persona_id || rb.u !== e.booking_id) cambios.push('cambió el booking');
+        if (rm.p !== e.manager_persona_id || rm.u !== e.manager_id) cambios.push('cambió el manager');
         for (const k of ['nombre', 'fecha', 'estado', 'hora_show', 'lugar', 'ciudad', 'pais', 'direccion', 'estado_us', 'codigo_postal']) if (d[k] !== undefined && String(d[k] ?? '') !== String(e[k] ?? '')) cambios.push(`${k}: ${k === 'estado' ? ESTADOS_EVENTO[e[k]] + ' → ' + ESTADOS_EVENTO[d[k]] : (e[k] ?? '—') + ' → ' + (d[k] || '—')}`);
         if (d.precio !== undefined && aCentavos(d.precio) !== e.precio_c) { if (!pub.montos) return err('No puede cambiar el precio', 403); cambios.push(`precio: ${cent(e.precio_c) ?? '—'} → ${d.precio || '—'}`); }
         await db.prepare(`UPDATE eventos SET nombre = ?, tipo = ?, estado = ?, fecha = ?, zona_horaria = ?, hora_llegada = ?, hora_montaje = ?, hora_soundcheck = ?, hora_show = ?, hora_fin = ?, pais = ?, ciudad = ?, lugar = ?, direccion = ?, cliente_id = ?, banda_id = ?, booking_id = ?, manager_id = ?, precio_c = ?, moneda = ?, cubre = ?, notas = ?, actualizado = datetime('now') WHERE id = ?`)
           .bind(n('nombre', (x) => txt(x, 120)), n('tipo', (x) => (x === 'publico' ? 'publico' : 'privado')), d.estado || e.estado, nuevo.fecha, n('zona_horaria', (x) => txt(x, 60)), n('hora_llegada', hora), n('hora_montaje', hora), n('hora_soundcheck', hora), n('hora_show', hora), n('hora_fin', hora),
             nuevo.pais, n('ciudad', (x) => txt(x, 60)), n('lugar', (x) => txt(x, 120)), n('direccion', (x) => txt(x, 200)), n('cliente_id', (x) => Number(x) || null), nuevo.banda_id,
-            L.rol === 'booking' ? e.booking_id : n('booking_id', (x) => Number(x) || null), n('manager_id', (x) => Number(x) || null), pub.montos && d.precio !== undefined ? aCentavos(d.precio) : e.precio_c, pub.montos && d.moneda ? moneda(d.moneda) : e.moneda,
+            rb.u, rm.u, pub.montos && d.precio !== undefined ? aCentavos(d.precio) : e.precio_c, pub.montos && d.moneda ? moneda(d.moneda) : e.moneda,
             d.cubre !== undefined ? JSON.stringify(limpiarCubre(d.cubre)) : e.cubre, n('notas', (x) => txt(x, 2000)), id).run();
-        await db.prepare('UPDATE eventos SET estado_us = ?, codigo_postal = ? WHERE id = ?').bind(usE.estado_us, usE.codigo_postal, id).run();
+        await db.prepare('UPDATE eventos SET estado_us = ?, codigo_postal = ?, booking_persona_id = ?, manager_persona_id = ? WHERE id = ?').bind(usE.estado_us, usE.codigo_postal, rb.p, rm.p, id).run();
         if (d.flyer !== undefined) { const fl = d.flyer ? (await db.prepare("SELECT clave FROM archivos WHERE clave = ? AND empresa_id = ? AND tipo = 'flyer'").bind(d.flyer, E).first())?.clave : null; if (d.flyer && !fl) return err('El flyer no es válido');
           await db.prepare('UPDATE eventos SET flyer_r2 = ? WHERE id = ?').bind(fl, id).run(); cambios.push(fl ? 'flyer nuevo' : 'quitó el flyer'); }
         if (cambios.length) await db.prepare('INSERT INTO evento_historial (evento_id, usuario_id, cambio) VALUES (?,?,?)').bind(id, user.id, cambios.join(' · ').slice(0, 500)).run();

@@ -126,7 +126,7 @@ export async function armarNomina(db, E, ev, user) {
     await db.batch(equipo.map((m) => db.prepare('INSERT OR IGNORE INTO nomina (evento_id, musico_id, empresa_id, funcion, acordado_c, moneda) VALUES (?,?,?,?,?,?)').bind(ev.id, m.id, E, m.funcion, (m.moneda || ev.moneda) === ev.moneda ? m.tarifa_c || 0 : 0, ev.moneda)));
     out.musicos = equipo.length; items = equipo.map((m) => ({ musico_id: m.id, moneda: ev.moneda }));
   }
-  const fs = (await db.prepare(`SELECT f.*, m.nombre AS m_nombre, m.usuario_id AS m_usuario, u.nombre AS u_nombre FROM funciones_pago f LEFT JOIN musicos m ON m.id = f.musico_id LEFT JOIN usuarios u ON u.id = f.usuario_id
+  const fs = (await db.prepare(`SELECT f.*, m.nombre AS m_nombre, m.usuario_id AS m_usuario, m.tipo AS m_tipo, u.nombre AS u_nombre FROM funciones_pago f LEFT JOIN musicos m ON m.id = f.musico_id LEFT JOIN usuarios u ON u.id = f.usuario_id
     WHERE f.empresa_id = ? AND f.activo = 1 AND (f.banda_id IS NULL OR f.banda_id = ?) AND (f.musico_id IS NULL OR m.activo = 1)`).bind(E, ev.banda_id || 0).all()).results;
   const yaConc = new Set((await db.prepare('SELECT funcion_id FROM nomina_conceptos WHERE evento_id = ? AND funcion_id IS NOT NULL').bind(ev.id).all()).results.map((r) => r.funcion_id));
   const yaCom = new Set((await db.prepare("SELECT funcion_id FROM comisiones WHERE evento_id = ? AND funcion_id IS NOT NULL AND estado != 'anulada'").bind(ev.id).all()).results.map((r) => r.funcion_id));
@@ -136,9 +136,10 @@ export async function armarNomina(db, E, ev, user) {
   for (const f of fs) {
     const usuario = f.usuario_id || f.m_usuario, quien = f.m_nombre || f.u_nombre || '—', etiqueta = f.nombre || NOMBRE[f.funcion] || f.funcion;
     const aplica = f.aplica === 'toca' ? !!f.musico_id && enEquipo.has(f.musico_id)
-      : f.aplica === 'propios' ? !!usuario && (ev.booking_id === usuario || ev.manager_id === usuario) : true;
+      : f.aplica === 'propios' ? (!!usuario && (ev.booking_id === usuario || ev.manager_id === usuario)) || (!!f.musico_id && (ev.booking_persona_id === f.musico_id || ev.manager_persona_id === f.musico_id)) : true;
     if (!aplica) continue;
-    if (f.modo === 'fijo' && f.musico_id) {
+    // el pago fijo de un músico va en su renglón de nómina; el del personal de oficina va como comisión (no toca)
+    if (f.modo === 'fijo' && f.musico_id && f.m_tipo !== 'oficina') {
       if (yaConc.has(f.id)) continue;
       const mon = f.moneda || ev.moneda;
       if (!items.some((i) => i.musico_id === f.musico_id)) { await db.prepare('INSERT OR IGNORE INTO nomina (evento_id, musico_id, empresa_id, funcion, acordado_c, moneda) VALUES (?,?,?,?,0,?)').bind(ev.id, f.musico_id, E, etiqueta, mon).run(); items.push({ musico_id: f.musico_id, moneda: mon }); }

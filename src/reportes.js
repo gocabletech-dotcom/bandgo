@@ -33,7 +33,7 @@ export async function rutasReportes(L) {
     // catálogo de reportes y opciones de los filtros
     const [bandas, bookings, paises, clientes] = await Promise.all([
       db.prepare('SELECT id, nombre FROM bandas WHERE empresa_id = ? ORDER BY nombre').bind(E).all(),
-      db.prepare("SELECT DISTINCT u.id, u.nombre FROM eventos e JOIN usuarios u ON u.id = e.booking_id WHERE e.empresa_id = ? ORDER BY u.nombre").bind(E).all(),
+      db.prepare("SELECT DISTINCT CASE WHEN e.booking_persona_id IS NOT NULL THEN 'p' || e.booking_persona_id ELSE 'u' || e.booking_id END AS id, COALESCE(m.nombre, u.nombre) AS nombre FROM eventos e LEFT JOIN usuarios u ON u.id = e.booking_id LEFT JOIN musicos m ON m.id = e.booking_persona_id WHERE e.empresa_id = ? AND (e.booking_id IS NOT NULL OR e.booking_persona_id IS NOT NULL) ORDER BY 2").bind(E).all(),
       db.prepare("SELECT DISTINCT pais FROM eventos WHERE empresa_id = ? AND pais IS NOT NULL AND pais != '' ORDER BY pais").bind(E).all(),
       db.prepare('SELECT id, nombre FROM clientes WHERE empresa_id = ? ORDER BY nombre LIMIT 500').bind(E).all(),
     ]);
@@ -45,7 +45,7 @@ export async function rutasReportes(L) {
   if ((formato === 'xlsx' || q('imprimir') === '1') && !puede('reportes.exportar')) return err('Su rol no tiene permiso para exportar reportes', 403);
   const hoy = new Date().toISOString().slice(0, 10);
   const F = { desde: fecha(q('desde')) || hoy.slice(0, 4) + '-01-01', hasta: fecha(q('hasta')) || hoy.slice(0, 4) + '-12-31', pais: txt(q('pais'), 60), moneda: ['USD', 'DOP', 'EUR'].includes(q('moneda')) ? q('moneda') : null,
-    banda: Number(q('banda')) || null, booking: Number(q('booking')) || null, cliente: Number(q('cliente')) || null, evento: Number(q('evento')) || null, estado: ESTADOS_EVENTO[q('estado')] ? q('estado') : null,
+    banda: Number(q('banda')) || null, booking: /^[pu]?\d+$/.test(q('booking')) ? q('booking') : null, cliente: Number(q('cliente')) || null, evento: Number(q('evento')) || null, estado: ESTADOS_EVENTO[q('estado')] ? q('estado') : null,
     tipo: ['publico', 'privado'].includes(q('tipo')) ? q('tipo') : null, consolidar: q('consolidar') === '1' };
   if (F.hasta < F.desde) return err('La fecha final es antes de la inicial');
   const agrupar = R.agrupar[q('agrupar')] ? q('agrupar') : Object.keys(R.agrupar)[0];
@@ -55,7 +55,8 @@ export async function rutasReportes(L) {
     const w = [`${al}.empresa_id = ?`], b = [E];
     if (fechas) { w.push(`${al}.fecha BETWEEN ? AND ?`); b.push(F.desde, F.hasta); }
     if (F.estado) { w.push(`${al}.estado = ?`); b.push(F.estado); } else w.push(`${al}.estado != 'cancelado'`);
-    for (const [k, c] of [['pais', 'pais'], ['banda', 'banda_id'], ['booking', 'booking_id'], ['cliente', 'cliente_id'], ['tipo', 'tipo'], ['evento', 'id']]) if (F[k]) { w.push(`${al}.${c} = ?`); b.push(F[k]); }
+    for (const [k, c] of [['pais', 'pais'], ['banda', 'banda_id'], ['cliente', 'cliente_id'], ['tipo', 'tipo'], ['evento', 'id']]) if (F[k]) { w.push(`${al}.${c} = ?`); b.push(F[k]); }
+    if (F.booking) { const pb = F.booking.startsWith('p'); w.push(`${al}.${pb ? 'booking_persona_id' : 'booking_id'} = ?`); b.push(Number(F.booking.replace(/^[pu]/, ''))); }
     if (F.moneda) { w.push(`${al}.moneda = ?`); b.push(F.moneda); }
     return { w: w.join(' AND '), b };
   };
@@ -91,9 +92,9 @@ export async function rutasReportes(L) {
     banda: { k: e.banda || '—', t: e.banda || 'Sin banda' }, estado: { k: e.estado, t: ESTADOS_EVENTO[e.estado], o: Object.keys(ESTADOS_EVENTO).indexOf(e.estado) + 10 }, cliente: { k: e.cliente || '—', t: e.cliente || 'Sin cliente' },
     evento: { k: e.id, t: `${e.codigo} · ${e.nombre}`, o: e.fecha + e.codigo },
   }[agrupar]);
-  const EVQ = (al = 'e') => `SELECT ${al}.*, b.nombre AS banda, u.nombre AS booking, cl.nombre AS cliente,
+  const EVQ = (al = 'e') => `SELECT ${al}.*, b.nombre AS banda, COALESCE(pb.nombre, u.nombre) AS booking, cl.nombre AS cliente,
       (SELECT COALESCE(SUM(m.monto_evento_c),0) FROM movimientos m WHERE m.evento_id = ${al}.id AND m.tipo = 'ingreso' AND m.anulado = 0) AS cobrado_c
-    FROM eventos ${al} LEFT JOIN bandas b ON b.id = ${al}.banda_id LEFT JOIN usuarios u ON u.id = ${al}.booking_id LEFT JOIN clientes cl ON cl.id = ${al}.cliente_id`;
+    FROM eventos ${al} LEFT JOIN bandas b ON b.id = ${al}.banda_id LEFT JOIN usuarios u ON u.id = ${al}.booking_id LEFT JOIN musicos pb ON pb.id = ${al}.booking_persona_id LEFT JOIN clientes cl ON cl.id = ${al}.cliente_id`;
 
   if (idRaw === 'ventas') {
     const f = filtroEv();

@@ -8,7 +8,7 @@ Doble clic en **`tools/Publicar BandGo.bat`**. Hace todo: baja de GitHub, instal
 crea la base `bandgo-db` y el bucket `bandgo-archivos` la primera vez, respalda, migra, publica y crea la llave de cifrado.
 Al final abre la página: la primera vez pide crear el usuario de la plataforma.
 
-## Qué hay (v0.8 · Fases 0 a 7 + mejoras)
+## Qué hay (v0.9 · Fases 0 a 7 + mejoras)
 - **Fase 0 · núcleo (copiado de FoodPOS):** login, registro con prueba de 15 días, «¿olvidó su contraseña?», dos pasos (opcional y recomendado; para exigirlo a la plataforma, variable DOS_PASOS_OBLIGATORIO = 1), la plataforma crea empresas y manda el enlace al dueño,
   frenos por conexión, Turnstile, avisos de seguridad, cifrado AES-GCM, bitácora, errores, Plataforma (empresas, planes, ajustes, errores),
   varias empresas por usuario, roles (dueño, admin, manager, booking, músico, sonidista, promotor) y permisos por acción que el dueño puede cambiar.
@@ -71,6 +71,14 @@ Al final abre la página: la primera vez pide crear el usuario de la plataforma.
   El evento toma la dirección del cliente. Estudios de ensayo guardados (si se escribe uno nuevo, se registra solo).
   Etiquetas de rol que se despliegan con lo que puede hacer. Portal del cliente: ve y firma el contrato (firma dibujada,
   nombre, fecha, IP y huella), ve anticipo, pagado y lo que falta, y sube el flyer, el local, la dirección y las horas.
+
+- **v0.9 · personal de oficina:** «Integrantes y oficina» registra también a quien no toca (manager, booking,
+  administración, contabilidad, asistente, producción, prensa). No entra en bandas ni en la nómina de músicos; cobra por
+  sus funciones (fijo o %) como comisión. Puede ser booking o manager de un evento aunque no tenga usuario; si después
+  se le da acceso a la plataforma (manager, booking o, solo el dueño, administrador), esos eventos pasan a ser suyos.
+  En el evento, Booking y Manager muestran al personal de oficina, a los músicos con esa función y a los usuarios de la
+  oficina. Países ya cargados: República Dominicana, Estados Unidos y Europa (y «Otro país»); la moneda del evento
+  nuevo sigue al país. El RNC solo sale en República Dominicana: en EE. UU. es «EIN / Tax ID» y en Europa «NIF / VAT».
 
 ## Lo que sigue
 
