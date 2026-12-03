@@ -240,3 +240,30 @@ input::-webkit-date-and-time-value{text-align:left}
   .fila-rep{grid-template-columns:28px 1fr auto!important}.fila-rep>:nth-child(3),.fila-rep>:nth-child(4){grid-column:2}
 }
 @media (max-width:400px){.datos3{grid-template-columns:1fr!important}}
+
+/* tablas como tarjetas en el teléfono (ver tarjetasTablas en app.js) */
+@media (max-width:640px){
+  .tarjetable thead{display:none}
+  .tarjetable,.tarjetable tbody{display:block;width:100%}
+  .tarjetable tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 14px;padding:14px 16px;border-bottom:1px solid var(--borde)}
+  .tarjetable tr:last-child{border-bottom:0}
+  .tarjetable td{display:block;padding:0!important;border:0!important;min-width:0;white-space:normal!important;text-align:left!important;width:auto!important}
+  .tarjetable td::before{content:attr(data-label);display:block;font-size:11px;font-weight:600;color:var(--gris);margin-bottom:2px;font-family:var(--f-txt, inherit);letter-spacing:0}
+  .tarjetable td[data-label=""]::before,.tarjetable td:first-child::before{display:none}
+  .tarjetable td:first-child,.tarjetable td[data-label=""],.tarjetable td.tj-todo{grid-column:1/-1}
+  .tarjetable td:empty{display:none}
+  .tarjetable td .btn{margin-top:2px}
+  .desliza:has(.tarjetable){overflow:visible}
+  .contrato-hoja{padding:22px 16px;font-size:13.5px}
+  .contrato-hoja td{padding:5px 4px}
+  .cab .acc{width:100%}
+}
+@media (max-width:640px){
+  .tj-libre,.tj-libre tbody{display:block;width:100%}
+  .tj-libre tr{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:12px 16px;border-bottom:1px solid var(--borde)}
+  .tj-libre tr:last-child{border-bottom:0}
+  .tj-libre td{display:block;padding:0!important;border:0!important;min-width:0;white-space:normal!important;flex:0 1 auto;width:auto!important}
+  .tj-libre td:first-child{flex:1 1 100%}
+  .tj-libre td:empty{display:none}
+  .desliza:has(.tj-libre){overflow:visible}
+}

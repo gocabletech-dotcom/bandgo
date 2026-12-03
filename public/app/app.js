@@ -102,6 +102,26 @@ function elegirArchivo(tipo) {
   });
 }
 
+// ---------- tablas en el teléfono: cada renglón se vuelve una tarjeta con el nombre de cada columna ----------
+// (las tablas con campos para escribir o casillas se quedan como tabla que se desliza de lado)
+function tarjetasTablas(root = document) {
+  for (const t of root.querySelectorAll('table.tabla')) {
+    if (!t.dataset.tj) {
+      const ths = [...t.querySelectorAll(':scope > thead > tr > th')];
+      const ok = ths.length && !t.classList.contains('tabla-fija') && !t.querySelector('tbody input:not([type=hidden]), tbody select, tbody textarea');
+      // tablas sin títulos de columna y sin campos: los datos se acomodan uno al lado del otro y bajan de línea
+      if (!ths.length && !t.querySelector('tbody input:not([type=hidden]), tbody select, tbody textarea') && !t.classList.contains('tabla-fija')) t.classList.add('tj-libre');
+      t.dataset.tj = ok ? '1' : '0'; if (!ok) continue;
+      const et = []; ths.forEach((th) => { for (let k = 0; k < (th.colSpan || 1); k++) et.push(th.textContent.trim()); });
+      t.__et = et; t.classList.add('tarjetable');
+    }
+    if (t.dataset.tj !== '1') continue;
+    const et = t.__et || [...t.querySelectorAll(':scope > thead > tr > th')].map((th) => th.textContent.trim());
+    for (const tr of t.querySelectorAll(':scope > tbody > tr')) { if (tr.dataset.tj) continue; tr.dataset.tj = '1'; let i = 0; for (const td of tr.children) { td.dataset.label = td.colSpan > 1 ? '' : et[i] || ''; if (td.colSpan > 1) td.classList.add('tj-todo'); i += td.colSpan || 1; } }
+  }
+}
+new MutationObserver(() => { clearTimeout(window.__tj); window.__tj = setTimeout(() => tarjetasTablas(), 30); }).observe(document.documentElement, { childList: true, subtree: true });
+
 // ---------- rutas ----------
 window.addEventListener('hashchange', () => pintar());
 async function arrancar() {
