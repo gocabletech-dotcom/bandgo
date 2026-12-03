@@ -178,7 +178,9 @@ async function fichaEvento(c, id, pest) {
     ${problemas ? `<div class="aviso adv" style="cursor:pointer" id="vag"><b>Agenda:</b> ${ag.bloqueos.length ? ag.bloqueos.length + ' bloqueo(s) · ' : ''}${ag.choques.length ? ag.choques.length + ' choque(s) · ' : ''}${ag.traslados.length ? ag.traslados.length + ' traslado(s) a revisar · ' : ''}ver detalle</div>` : ''}
     <div class="pestanas" role="tablist">${tabs.map(([k, t]) => `<button role="tab" class="${k === act ? 'act' : ''}" data-t="${k}">${esc(t)}</button>`).join('')}</div><div id="pc"></div>`;
   $$('.pestanas button').forEach((bt) => (bt.onclick = () => { location.hash = `#/eventos/${id}/${bt.dataset.t}`; }));
-  if ($('#fly')) $('#fly').onclick = async () => { const r = await elegirArchivo('flyer'); if (r) { await api('eventos/' + id, { method: 'PUT', body: { flyer: r.clave } }); toast('Flyer guardado'); fichaEvento(c, id, act); } };
+  // el botón no se bloquea mientras escoge (si cancela no se queda «pensando»); solo mientras guarda
+  if ($('#fly')) $('#fly').onclick = async () => { const bt = $('#fly'), r = await elegirArchivo('flyer'); if (!r) return;
+    await trabajando(bt, async () => { await api(`eventos/${id}/flyer`, { method: 'POST', body: { flyer: r.clave } }); toast('Flyer guardado'); fichaEvento(c, id, act); }); };
   if ($('#vag')) $('#vag').onclick = () => verConflictos(ag, { titulo: 'Agenda de este evento' });
   if ($('#cest')) $('#cest').onchange = (ev) => trabajando(null, async () => { await api('eventos/' + id, { method: 'PUT', body: { estado: ev.target.value } }); toast('Estado: ' + ESTADOS[ev.target.value]); fichaEvento(c, id, act); });
   const pc = $('#pc');

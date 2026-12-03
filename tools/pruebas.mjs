@@ -487,6 +487,11 @@ async function main() {
   t(r.s === 200 && r.j.cambios === 4, 'el cliente sube el flyer y cambia el local y las horas', r.j);
   r = await A('eventos/' + evM); t(r.j.lugar === 'Mango Club Orlando' && r.j.hora_show === '22:30' && r.j.flyer_url && r.j.historial?.some?.((h) => /El cliente cambió/.test(h.cambio)) !== false, 'la oficina ve los cambios del cliente');
   t((await P(r.j.flyer_url)).s === 200, 'los músicos del evento ven el flyer');
+  // la oficina cambia el flyer con su propio botón (no depende del resto del formulario)
+  r = await A('archivos', { method: 'POST', body: { tipo: 'flyer', datos: PNG } }); const fly2 = r.j.clave;
+  r = await A(`eventos/${evM}/flyer`, { method: 'POST', body: { flyer: fly2 } }); t(r.s === 200 && r.j.flyer_url.includes(encodeURIComponent(fly2)), 'la oficina cambia el flyer del evento', r.j);
+  t((await A(`eventos/${evM}/flyer`, { method: 'POST', body: { flyer: 'e/999/flyer/otro.jpg' } })).s === 400, 'no acepta un flyer que no subió esta empresa');
+  t((await P(`eventos/${evM}/flyer`, { method: 'POST', body: { flyer: fly2 } })).s === 403, 'un músico no cambia el flyer');
   t((await CL('cliente/eventos/' + ev1)).s === 404 && (await CL('cliente/contratos/' + v2)).s === 404, 'no ve eventos ni contratos de otros clientes');
   t((await A(`clientes/${cMango}/quitar-acceso`, { method: 'POST' })).s === 200 && (await CL('me')).s === 401, 'la oficina le puede quitar el acceso');
 

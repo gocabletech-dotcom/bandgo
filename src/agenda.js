@@ -249,6 +249,16 @@ export async function rutasAgenda(L) {
     if (id && ['PUT', 'POST', 'DELETE'].includes(method)) {
       const e = await cargarEvento(db, E, id); if (!e) return err('No encontrado', 404);
       const pub = eventoPub(e, L);
+      // flyer: se guarda solo (sin revisar el resto del formulario del evento)
+      if (accion === 'flyer' && method === 'POST') {
+        if (!pub.puede_editar) return err('No puede editar este evento', 403);
+        const fl = d.flyer ? (await db.prepare("SELECT clave FROM archivos WHERE clave = ? AND empresa_id = ? AND tipo = 'flyer'").bind(String(d.flyer), E).first())?.clave : null;
+        if (d.flyer && !fl) return err('No encontramos la imagen subida. Vuelva a escogerla.');
+        await db.prepare("UPDATE eventos SET flyer_r2 = ?, actualizado = datetime('now') WHERE id = ?").bind(fl, id).run();
+        await db.prepare('INSERT INTO evento_historial (evento_id, usuario_id, cambio) VALUES (?,?,?)').bind(id, user.id, fl ? 'Flyer nuevo' : 'Quitó el flyer').run();
+        await auditar(ctx, 'evento_flyer', 'evento', id, fl || 'sin flyer');
+        return json({ ok: true, flyer_url: fl ? '/api/archivo/' + encodeURIComponent(fl) : null });
+      }
       if (!accion && method === 'PUT') {
         if (!pub.puede_editar) return err('No puede editar este evento', 403);
         if (d.nombre !== undefined && !txt(d.nombre)) return err('Escriba el nombre del evento');

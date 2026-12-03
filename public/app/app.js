@@ -10,10 +10,15 @@ let PUB = {}, ME = null;
 
 // ---------- API ----------
 async function api(ruta, o = {}) {
-  const r = await fetch('/api/' + ruta, { method: o.method || 'GET', headers: { 'content-type': 'application/json', 'x-requested-with': 'bg' }, body: o.body ? JSON.stringify(o.body) : undefined, credentials: 'same-origin' });
+  // si la conexión se cuelga, no se queda «pensando» para siempre
+  const ctl = new AbortController(), reloj = setTimeout(() => ctl.abort(), o.espera || 90000);
+  let r;
+  try { r = await fetch('/api/' + ruta, { method: o.method || 'GET', headers: { 'content-type': 'application/json', 'x-requested-with': 'bg' }, body: o.body ? JSON.stringify(o.body) : undefined, credentials: 'same-origin', signal: ctl.signal }); }
+  catch (e) { throw new Error(e.name === 'AbortError' ? 'La conexión tardó demasiado. Revise su internet e intente otra vez.' : 'No hay conexión con BandGo. Revise su internet e intente otra vez.'); }
+  finally { clearTimeout(reloj); }
   let j = {}; try { j = await r.json(); } catch {}
   if (r.status === 401 && !o.publico) { ME = null; if (!location.hash.startsWith('#/recuperar') && !location.hash.startsWith('#/invitacion')) { location.hash = '#/login'; } }
-  if (!r.ok) { const e = new Error(j.error || 'Error ' + r.status); e.estado = r.status; e.datos = j; throw e; }
+  if (!r.ok) { const e = new Error(j.error || (r.status === 413 ? 'El archivo es muy grande' : r.status >= 500 ? 'Hubo un problema en el servidor (' + r.status + '). Intente otra vez en un momento.' : 'Error ' + r.status)); e.estado = r.status; e.datos = j; throw e; }
   return j;
 }
 function toast(t, mal) { const d = document.createElement('div'); d.className = 'toast' + (mal ? ' mal' : ''); d.textContent = t; $('#toasts').append(d); setTimeout(() => d.remove(), 4200); }
@@ -50,24 +55,48 @@ const logoBanda = (b, cls = '') => (b.logo_url ? `<img class="logo-b ${cls}" src
 const marca = '<img class="marca" src="/logo.png" alt="BandGo">';
 
 // ---------- subir imágenes y documentos (se reducen en el navegador antes de subir) ----------
-function leerComo(file) { return new Promise((ok, mal) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = mal; r.readAsDataURL(file); }); }
+function leerComo(file) { return new Promise((ok, mal) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => mal(new Error('No se pudo leer el archivo')); r.readAsDataURL(file); }); }
+const conTiempo = (p, ms, msg) => Promise.race([p, new Promise((_, mal) => setTimeout(() => mal(new Error(msg)), ms))]);
+// achica la foto en el teléfono antes de subirla (usa poca memoria: fotos de 12–48 MP del iPhone, PNG grandes, etc.)
 async function reducir(file, max, mime) {
-  const url = await leerComo(file); const img = new Image(); img.src = url; await img.decode();
-  const k = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement('canvas');
-  c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-  return c.toDataURL(mime, 0.85);
+  let fuente, w, h, liberar = () => {};
+  try {
+    if (window.createImageBitmap) { fuente = await conTiempo(createImageBitmap(file), 30000, 'La imagen tardó demasiado en abrir'); w = fuente.width; h = fuente.height; liberar = () => fuente.close && fuente.close(); }
+  } catch { fuente = null; }
+  if (!fuente) {
+    const url = URL.createObjectURL(file); const img = new Image(); img.src = url; liberar = () => URL.revokeObjectURL(url);
+    try { await conTiempo(img.decode(), 30000, 'La imagen tardó demasiado en abrir'); }
+    catch (e) { liberar(); throw new Error(/heic|heif/i.test(file.type + file.name) ? 'Esa foto está en formato HEIC. En el iPhone: Ajustes → Cámara → Formatos → «Más compatible», o mándela como captura de pantalla.' : 'No se pudo abrir esa imagen. Pruebe con una JPG o PNG.'); }
+    fuente = img; w = img.naturalWidth; h = img.naturalHeight;
+  }
+  try {
+    const k = Math.min(1, max / Math.max(w, h)), c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+    const g = c.getContext('2d'); if (mime === 'image/jpeg') { g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); }
+    g.drawImage(fuente, 0, 0, c.width, c.height);
+    let datos = c.toDataURL(mime, 0.85);
+    if (!datos || datos.length < 100) throw new Error('No se pudo preparar la imagen. Pruebe con otra.');
+    if (datos.length > 1.9e6) datos = c.toDataURL('image/jpeg', 0.7);
+    return datos;
+  } finally { liberar(); }
 }
+// escoger y subir un archivo; avisa mientras prepara y sube, y nunca se queda colgado
 function elegirArchivo(tipo) {
   return new Promise((ok) => {
     const i = document.createElement('input'); i.type = 'file'; i.accept = tipo === 'documento' || tipo === 'adjunto' ? 'image/*,application/pdf' : 'image/*';
+    i.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0'; document.body.append(i); // en iPhone el campo tiene que estar en la página
+    let listo = false; const fin = (v) => { if (listo) return; listo = true; i.remove(); ok(v); };
+    i.addEventListener('cancel', () => fin(null));
     i.onchange = async () => {
-      const f = i.files[0]; if (!f) return ok(null);
+      const f = i.files[0]; if (!f) return fin(null);
+      const aviso = document.createElement('div'); aviso.className = 'toast'; aviso.textContent = 'Preparando la imagen…'; $('#toasts').append(aviso);
       try {
         let datos;
         if (f.type === 'application/pdf') { if (f.size > 4e6) throw new Error('El PDF es muy grande (máximo 4 MB)'); datos = await leerComo(f); }
         else datos = await reducir(f, tipo === 'documento' || tipo === 'adjunto' ? 1800 : tipo === 'flyer' ? 1400 : tipo === 'foto_musico' ? 600 : 700, tipo.startsWith('logo') && f.type === 'image/png' ? 'image/png' : 'image/jpeg');
-        ok(await api('archivos', { method: 'POST', body: { tipo, datos } }));
-      } catch (e) { falla(e); ok(null); }
+        aviso.textContent = 'Subiendo…';
+        fin(await api('archivos', { method: 'POST', body: { tipo, datos }, espera: 120000 }));
+      } catch (e) { falla(e); fin(null); } finally { aviso.remove(); }
     };
     i.click();
   });
