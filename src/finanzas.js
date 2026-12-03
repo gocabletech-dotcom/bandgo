@@ -118,7 +118,7 @@ async function recalcularExtras(db, eventoId) {
 // arma la nómina: equipo con su tarifa, pagos fijos de funciones (manager, administración…), comisiones (fijas de quien no toca
 // o por porcentaje) y los gastos guardados marcados «siempre». No repite lo que ya está.
 export async function armarNomina(db, E, ev, user) {
-  const out = { musicos: 0, conceptos: 0, comisiones: 0 };
+  const out = { musicos: 0, conceptos: 0, comisiones: 0, gastos: 0, cargadas: [], omitidas: [], ya: 0, funciones: 0 };
   let items = (await db.prepare('SELECT musico_id, moneda FROM nomina WHERE evento_id = ?').bind(ev.id).all()).results;
   const equipo = (await db.prepare(`SELECT m.id, m.usuario_id, a.funcion, COALESCE(bm.tarifa_c, m.tarifa_c) AS tarifa_c, COALESCE(bm.moneda, m.tarifa_moneda) AS moneda FROM evento_asignaciones a JOIN musicos m ON m.id = a.musico_id
     LEFT JOIN banda_miembros bm ON bm.musico_id = m.id AND bm.banda_id = ? WHERE a.evento_id = ?`).bind(ev.banda_id || 0, ev.id).all()).results;
@@ -126,8 +126,9 @@ export async function armarNomina(db, E, ev, user) {
     await db.batch(equipo.map((m) => db.prepare('INSERT OR IGNORE INTO nomina (evento_id, musico_id, empresa_id, funcion, acordado_c, moneda) VALUES (?,?,?,?,?,?)').bind(ev.id, m.id, E, m.funcion, (m.moneda || ev.moneda) === ev.moneda ? m.tarifa_c || 0 : 0, ev.moneda)));
     out.musicos = equipo.length; items = equipo.map((m) => ({ musico_id: m.id, moneda: ev.moneda }));
   }
-  const fs = (await db.prepare(`SELECT f.*, m.nombre AS m_nombre, m.usuario_id AS m_usuario, m.tipo AS m_tipo, u.nombre AS u_nombre FROM funciones_pago f LEFT JOIN musicos m ON m.id = f.musico_id LEFT JOIN usuarios u ON u.id = f.usuario_id
-    WHERE f.empresa_id = ? AND f.activo = 1 AND (f.banda_id IS NULL OR f.banda_id = ?) AND (f.musico_id IS NULL OR m.activo = 1)`).bind(E, ev.banda_id || 0).all()).results;
+  const fs = (await db.prepare(`SELECT f.*, m.nombre AS m_nombre, m.usuario_id AS m_usuario, m.tipo AS m_tipo, u.nombre AS u_nombre, b.nombre AS banda_nombre FROM funciones_pago f LEFT JOIN musicos m ON m.id = f.musico_id LEFT JOIN usuarios u ON u.id = f.usuario_id LEFT JOIN bandas b ON b.id = f.banda_id
+    WHERE f.empresa_id = ? AND f.activo = 1 AND (f.musico_id IS NULL OR m.activo = 1)`).bind(E).all()).results;
+  out.funciones = fs.length;
   const yaConc = new Set((await db.prepare('SELECT funcion_id FROM nomina_conceptos WHERE evento_id = ? AND funcion_id IS NOT NULL').bind(ev.id).all()).results.map((r) => r.funcion_id));
   const yaCom = new Set((await db.prepare("SELECT funcion_id FROM comisiones WHERE evento_id = ? AND funcion_id IS NOT NULL AND estado != 'anulada'").bind(ev.id).all()).results.map((r) => r.funcion_id));
   const enEquipo = new Set(equipo.map((m) => m.id));
@@ -137,17 +138,24 @@ export async function armarNomina(db, E, ev, user) {
     const usuario = f.usuario_id || f.m_usuario, quien = f.m_nombre || f.u_nombre || '—', etiqueta = f.nombre || NOMBRE[f.funcion] || f.funcion;
     const aplica = f.aplica === 'toca' ? !!f.musico_id && enEquipo.has(f.musico_id)
       : f.aplica === 'propios' ? (!!usuario && (ev.booking_id === usuario || ev.manager_id === usuario)) || (!!f.musico_id && (ev.booking_persona_id === f.musico_id || ev.manager_persona_id === f.musico_id)) : true;
-    if (!aplica) continue;
+    // lo que no entra se explica, para que se pueda corregir
+    const omitir = (motivo, arreglo) => out.omitidas.push({ quien, funcion: etiqueta, motivo, arreglo });
+    if (f.banda_id && f.banda_id !== ev.banda_id) { omitir(`Es solo para la banda «${f.banda_nombre || '?'}»${ev.banda_id ? ', y este evento es de otra banda' : ', y este evento no tiene banda'}.`, ev.banda_id ? 'En la función, cambie la banda a «Todas» o a la banda de este evento.' : 'Escoja la banda en «Editar» del evento, o ponga la función para «Todas» las bandas.'); continue; }
+    if (!aplica) {
+      if (f.aplica === 'toca') omitir('Solo cobra cuando está en el equipo del evento, y no está en el equipo.', 'Agréguelo en la pestaña «Equipo», o cambie «Cuándo cobra» a «En cada evento de la banda».');
+      else omitir('Solo cobra en los eventos donde es el booking o el manager, y en este evento no lo es.', `Póngalo como ${f.funcion === 'booking' ? 'Booking' : 'Manager'} en «Editar» del evento, o cambie «Cuándo cobra» a «En cada evento de la banda».`);
+      continue;
+    }
     // el pago fijo de un músico va en su renglón de nómina; el del personal de oficina va como comisión (no toca)
     if (f.modo === 'fijo' && f.musico_id && f.m_tipo !== 'oficina') {
-      if (yaConc.has(f.id)) continue;
+      if (yaConc.has(f.id)) { out.ya++; continue; }
       const mon = f.moneda || ev.moneda;
       if (!items.some((i) => i.musico_id === f.musico_id)) { await db.prepare('INSERT OR IGNORE INTO nomina (evento_id, musico_id, empresa_id, funcion, acordado_c, moneda) VALUES (?,?,?,?,0,?)').bind(ev.id, f.musico_id, E, etiqueta, mon).run(); items.push({ musico_id: f.musico_id, moneda: mon }); }
       const it = items.find((i) => i.musico_id === f.musico_id);
       await db.prepare('INSERT INTO nomina_conceptos (evento_id, empresa_id, musico_id, concepto, categoria, monto_c, moneda, funcion_id) VALUES (?,?,?,?,?,?,?,?)').bind(ev.id, E, f.musico_id, etiqueta, 'Otros', f.monto_c || 0, it.moneda, f.id).run();
-      out.conceptos++;
+      out.conceptos++; out.cargadas.push({ quien, funcion: etiqueta, donde: 'nomina', monto: (f.monto_c || 0) / 100, moneda: it.moneda });
     } else {
-      if (yaCom.has(f.id)) continue;
+      if (yaCom.has(f.id)) { out.ya++; continue; }
       let monto = f.monto_c || 0, mon = f.moneda || ev.moneda;
       if (f.modo === 'porcentaje') {
         if (f.base === 'cobrado' && cobrado == null) cobrado = Math.round((await calcularCuadre(db, E, ev)).cobrado * 100);
@@ -155,14 +163,15 @@ export async function armarNomina(db, E, ev, user) {
       }
       await db.prepare('INSERT INTO comisiones (empresa_id, evento_id, beneficiario, usuario_id, musico_id, relacion, modo, porcentaje_e2, base, monto_c, moneda, funcion_id, creado_por) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)')
         .bind(E, ev.id, `${quien} (${etiqueta})`, usuario || null, f.musico_id || null, f.funcion === 'booking' ? 'booking' : 'otro', f.modo, f.modo === 'porcentaje' ? f.porcentaje_e2 : null, f.modo === 'porcentaje' ? f.base : null, monto, mon, f.id, user.id).run();
-      out.comisiones++;
+      out.comisiones++; out.cargadas.push({ quien, funcion: etiqueta, donde: 'comision', monto: monto / 100, moneda: mon, porcentaje: f.modo === 'porcentaje' ? f.porcentaje_e2 / 100 : null });
+      if (f.modo === 'porcentaje' && !monto) out.omitidas.push({ quien, funcion: etiqueta, motivo: f.base === 'cobrado' ? 'Se cargó en 0 porque todavía no hay cobros en este evento.' : 'Se cargó en 0 porque el evento no tiene precio.', arreglo: f.base === 'cobrado' ? 'Cuando registre los cobros, anule esta comisión y vuelva a tocar «Cargar funciones y comisiones».' : 'Ponga el precio en «Editar» del evento, anule la comisión en 0 y vuelva a cargar.' });
     }
   }
   const yaG = new Set((await db.prepare('SELECT gasto_id FROM nomina_conceptos WHERE evento_id = ? AND gasto_id IS NOT NULL').bind(ev.id).all()).results.map((r) => r.gasto_id));
   for (const g of (await db.prepare('SELECT * FROM gastos_guardados WHERE empresa_id = ? AND activo = 1 AND siempre = 1').bind(E).all()).results) {
     if (yaG.has(g.id)) continue;
     await db.prepare('INSERT INTO nomina_conceptos (evento_id, empresa_id, musico_id, concepto, categoria, monto_c, moneda, gasto_id) VALUES (?,?,NULL,?,?,?,?,?)').bind(ev.id, E, g.nombre, g.categoria, g.monto_c, g.moneda, g.id).run();
-    out.conceptos++;
+    out.conceptos++; out.gastos++;
   }
   await recalcularExtras(db, ev.id);
   return out;
@@ -315,7 +324,10 @@ export async function rutasFinanzas(L) {
           .map((k) => ({ id: k.id, musico_id: k.musico_id, musico: k.musico, concepto: k.concepto, categoria: k.categoria, monto: cent(k.monto_c), moneda: k.moneda, funcion_id: k.funcion_id, gasto_id: k.gasto_id, pagado: !!k.movimiento_id, movimiento_codigo: k.movimiento_codigo }));
         const guardados = (await db.prepare('SELECT id, nombre, categoria, monto_c, moneda, siempre FROM gastos_guardados WHERE empresa_id = ? AND activo = 1 ORDER BY nombre').bind(E).all()).results.map((g) => ({ ...g, monto: cent(g.monto_c), monto_c: undefined }));
         const nFunciones = (await db.prepare('SELECT COUNT(*) n FROM funciones_pago WHERE empresa_id = ? AND activo = 1').bind(E).first()).n;
-        return json({ moneda: ev.moneda, editar: puede('nomina.editar'), pagar: puede('nomina.pagar'), conceptos, guardados, funciones: nFunciones, categorias: CAT_EVENTO, sugerida, items: items.map((it) => { const ps = pagos.filter((p) => p.musico_id === it.musico_id); const pag = ps.filter((p) => p.moneda === it.moneda).reduce((a, p) => a + p.monto_c, 0); const neto = it.acordado_c - (it.descuento_c || 0) + (it.extras_c || 0);
+        // comisiones y pagos de funciones de oficina de este evento (se aprueban y pagan en Finanzas)
+        const comisiones = puede('comisiones.ver') || f.propio ? (await db.prepare("SELECT id, beneficiario, modo, porcentaje_e2, base, monto_c, moneda, estado, funcion_id FROM comisiones WHERE evento_id = ? AND estado != 'anulada' ORDER BY id").bind(id).all()).results
+          .map((c) => ({ ...c, monto: cent(c.monto_c), porcentaje: c.porcentaje_e2 != null ? c.porcentaje_e2 / 100 : null, monto_c: undefined, porcentaje_e2: undefined })) : null;
+        return json({ moneda: ev.moneda, editar: puede('nomina.editar'), pagar: puede('nomina.pagar'), conceptos, comisiones, guardados, funciones: nFunciones, categorias: CAT_EVENTO, sugerida, items: items.map((it) => { const ps = pagos.filter((p) => p.musico_id === it.musico_id); const pag = ps.filter((p) => p.moneda === it.moneda).reduce((a, p) => a + p.monto_c, 0); const neto = it.acordado_c - (it.descuento_c || 0) + (it.extras_c || 0);
           return { musico_id: it.musico_id, nombre: it.nombre, instrumento: it.instrumento, whatsapp: it.whatsapp, foto_url: it.foto_r2 ? '/api/archivo/' + encodeURIComponent(it.foto_r2) : null, funcion: it.funcion, sustituto: !!it.sustituto, moneda: it.moneda, excepcion: it.excepcion, acordado: cent(it.acordado_c), descuento: cent(it.descuento_c), descuento_motivo: it.descuento_motivo, extras: cent(it.extras_c || 0), neto: cent(neto), pagado: cent(pag), pendiente: cent(Math.max(0, neto - pag)),
             pagos: ps.map((p) => ({ id: p.id, codigo: p.codigo, fecha: p.fecha, monto: cent(p.monto_c), moneda: p.moneda, metodo: p.metodo, referencia: p.referencia, confirmado: !!p.confirmado_en, discrepancia: p.discrepancia, comprobante_url: p.comprobante_r2 ? '/api/archivo/' + encodeURIComponent(p.comprobante_r2) : null })) }; }) });
       }
@@ -339,7 +351,7 @@ export async function rutasFinanzas(L) {
         await puedeTocar(db, E, ev);
         const r = await armarNomina(db, E, ev, user);
         await db.prepare('INSERT INTO evento_historial (evento_id, usuario_id, cambio) VALUES (?,?,?)').bind(id, user.id, `Nómina armada: ${r.musicos} músicos, ${r.conceptos} renglones extra, ${r.comisiones} comisiones`).run();
-        await auditar(ctx, 'nomina_armada', 'evento', id, JSON.stringify(r)); return json({ ok: true, ...r });
+        await auditar(ctx, 'nomina_armada', 'evento', id, `${r.musicos} músicos · ${r.conceptos} renglones · ${r.comisiones} comisiones · ${r.omitidas.length} no aplicaron`); return json({ ok: true, ...r });
       }
       if (method === 'POST' && sub && accion === 'nomina') { const e0 = no('nomina.pagar'); if (e0) return e0;
         const it = await db.prepare('SELECT n.*, m.nombre FROM nomina n JOIN musicos m ON m.id = n.musico_id WHERE n.evento_id = ? AND n.musico_id = ?').bind(id, Number(sub)).first(); if (!it) return err('No está en la nómina', 404);

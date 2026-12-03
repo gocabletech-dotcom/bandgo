@@ -518,6 +518,13 @@ async function main() {
   // funciones del personal de oficina: cobra como comisión en «sus» eventos
   t((await A('funciones', { method: 'POST', body: { funcion: 'booking', musico_id: pCarla, modo: 'fijo', monto: '300', moneda: 'EUR', aplica: 'propios' } })).s === 201, 'la booking de oficina cobra 300 fijos en sus eventos');
   r = await A(`eventos/${evO}/nomina/armar`, { method: 'POST' }); t(r.s === 200, 'arma la nómina', r.j);
+  t(r.j.cargadas.some((x) => x.quien === 'Carla Booking' && x.donde === 'comision'), 'dice qué funciones se cargaron y dónde quedaron', r.j);
+  t(r.j.omitidas.some((x) => x.motivo.includes('booking o el manager') && x.arreglo), 'explica la función que no aplica en este evento y cómo arreglarlo', r.j.omitidas);
+  r = await A('funciones', { method: 'POST', body: { funcion: 'otra', nombre: 'Coros', musico_id: mgMus, modo: 'fijo', monto: '100', moneda: 'EUR', aplica: 'banda', banda_id: (await A('bandas')).j.find((b) => b.id !== bandaId).id } });
+  r = await A(`eventos/${evO}/nomina/armar`, { method: 'POST' }); t(r.j.omitidas.some((x) => x.funcion === 'Coros' && x.motivo.includes('solo para la banda')), 'avisa cuando la función es de otra banda', r.j.omitidas);
+  t(r.j.ya >= 1 && !r.j.cargadas.some((x) => x.quien === 'Carla Booking'), 'no repite lo que ya estaba cargado');
+  r = await A(`eventos/${evO}/nomina`); t(r.j.comisiones.some((c) => c.beneficiario.includes('Carla Booking') && c.monto === 300), 'la nómina muestra las comisiones del evento', r.j.comisiones);
+  t((await P(`eventos/${evO}/nomina`)).s === 403, 'un músico no ve la nómina de la oficina');
   t(sql(`SELECT COUNT(*) n FROM nomina WHERE evento_id = ${evO} AND musico_id = ${pCarla}`)[0].n === 0, 'la persona de oficina no entra a la nómina de músicos');
   t(sql(`SELECT COUNT(*) n FROM comisiones WHERE evento_id = ${evO} AND musico_id = ${pCarla} AND monto_c = 30000`)[0].n === 1, 'su pago fijo queda como comisión del evento');
   // reportes por booking incluyen al booking sin usuario

@@ -79,6 +79,8 @@ Al final abre la página: la primera vez pide crear el usuario de la plataforma.
   En el evento, Booking y Manager muestran al personal de oficina, a los músicos con esa función y a los usuarios de la
   oficina. Países ya cargados: República Dominicana, Estados Unidos y Europa (y «Otro país»); la moneda del evento
   nuevo sigue al país. El RNC solo sale en República Dominicana: en EE. UU. es «EIN / Tax ID» y en Europa «NIF / VAT».
+  «Cargar funciones y comisiones» dice qué cargó, dónde quedó y qué función no aplicó en ese evento (y cómo arreglarlo);
+  la pestaña Nómina muestra también las comisiones del evento.
 
 ## Lo que sigue
 
