@@ -206,3 +206,37 @@ button,input,select,textarea{font:inherit;color:inherit}
 .rol-chip:hover,.rol-chip[aria-expanded=true]{border-color:#9B1FF5;color:#6A02D4;background:var(--morado-cc)}
 .rol-pop{position:absolute;z-index:30;left:0;top:calc(100% + 6px);width:min(440px,86vw);display:flex;flex-direction:column;gap:6px;box-shadow:0 18px 40px rgba(15,23,42,.18)}
 .rol-det-box{border:1px solid var(--borde);border-radius:10px;padding:8px 12px;background:var(--fondo)}.rol-det-box summary{cursor:pointer}
+
+/* ---------- celular: formularios y pantallas que se ven bien en el teléfono ---------- */
+.campo input:not([type=checkbox]):not([type=radio]),.campo select,.campo textarea{min-width:0;max-width:100%;width:100%;box-sizing:border-box}
+input[type=time],input[type=date],input[type=datetime-local]{-webkit-appearance:none;appearance:none;min-width:0;text-align:left}
+input::-webkit-date-and-time-value{text-align:left}
+.horas{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:14px}
+@media (max-width:900px){.horas{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:560px){.horas{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:640px){
+  /* iPhone agranda la página si la letra del campo es menor de 16 px */
+  input:not([type=checkbox]):not([type=radio]),select,textarea{font-size:16px}
+  .superior .ruta .mut{display:none}
+  .ruta b{max-width:58vw}
+  .cab h1{font-size:24px}
+  .card{padding:16px}
+  .card.sin{padding:0}
+  .card-h{flex-wrap:wrap;padding:14px 16px}
+  .tabla td,.tabla th{padding:10px 12px}
+  .modal-h,.modal-c,.modal-p{padding-left:16px;padding-right:16px}
+  .modal-p{flex-wrap:wrap}
+  .datos3{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+  .pasos4{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+  /* «¿Quién cubre cada cosa?»: una tarjeta por renglón */
+  .cubre-t,.cubre-t tbody{display:block;width:100%}
+  .cubre-t tr{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px;padding:10px 0;border-bottom:1px solid var(--borde)}
+  .cubre-t td{padding:0!important;border:0!important;min-width:0}
+  .cubre-t td:first-child{grid-column:1/-1;font-weight:600}
+  .cubre-t select,.cubre-t input{width:100%;min-width:0;box-sizing:border-box}
+  /* listas con casillas (equipo del evento, integrantes de la banda, repertorio) */
+  .fila-eq4{grid-template-columns:auto auto 1fr!important}.fila-eq4>:nth-child(n+4){grid-column:1/-1}
+  .fila-eq{grid-template-columns:auto 1fr 1fr!important}.fila-eq>:nth-child(2){grid-column:2/-1}.fila-eq>:nth-child(3){grid-column:2}
+  .fila-rep{grid-template-columns:28px 1fr auto!important}.fila-rep>:nth-child(3),.fila-rep>:nth-child(4){grid-column:2}
+}
+@media (max-width:400px){.datos3{grid-template-columns:1fr!important}}
